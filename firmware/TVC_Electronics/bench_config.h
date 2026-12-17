@@ -54,9 +54,13 @@ constexpr uint32_t IMU_FRESH_US = 50000;           // 50ms 内视为实时测量
 constexpr uint32_t HISTORY_PREDICTION_US = 150000; // 缺帧后最多外推 150ms，再保持估计姿态
 constexpr uint32_t IMU_TIMEOUT_US = 2000000;       // 已有有效样本允许使用历史，连续 2 秒无有效样本才停输出
 constexpr uint32_t PID_MAX_TICK_GAP_US = 50000;    // 控制任务本身的运行周期限制，与测量过期不是同一概念
-// GPIO4：360°位置舵机，控制方位；GPIO5：180°位置舵机，控制俯仰。
+// GPIO4：360°位置舵机，50 Hz PWM 控制方位。
+// GPIO5：LX-824 半双工串行总线 TX，UART2 只发送，控制俯仰；不再分配舵机 RX。
 // 双轴指同一舵机的同轴输出，并不增加一个独立控制自由度。
-// 500～2500us 暂按标称全行程映射，需按实际型号核对。
+// GPIO16/17 仅在旧双主控采集模式中作为 UART1，不用于 LX-824。
+constexpr int LX824_TX_PIN = SERVO_PINS[1];
+constexpr uint32_t LX824_BAUD = 115200;
+// 逻辑协议仍使用 500～2500us，与 LX-824 实体 0～240° 线性对应。
 constexpr uint16_t SERVO_MIN_US = 500;
 constexpr uint16_t SERVO_MAX_US = 2500;
 constexpr uint16_t SERVO_CENTER_US = 1500;
@@ -97,10 +101,10 @@ constexpr uint32_t PWM_HZ = 50;
 constexpr uint8_t PWM_BITS = 14;
 constexpr uint32_t SERIAL_BAUD = 460800;
 constexpr uint8_t PROTOCOL_VERSION = 10;
-constexpr char FW_VERSION[] = "tvc-gimbal-2.5.26";
+constexpr char FW_VERSION[] = "tvc-gimbal-2.5.27";
 constexpr float GIMBAL_AZIMUTH_ZERO_DEG = 180.0f; // 几何方位零位。
 constexpr uint16_t DEFAULT_AZIMUTH_SERVO_CENTER_TENTHS=1868;
-constexpr uint16_t DEFAULT_ELEVATION_SERVO_CENTER_DEG=175;
+constexpr uint16_t DEFAULT_ELEVATION_SERVO_CENTER_DEG=120; // LX-824 物理中位。
 constexpr float GIMBAL_VECTOR_X_SIGN = 1.0f;
 constexpr float GIMBAL_VECTOR_Y_SIGN = -1.0f; // 实物回正方向，X/Y 交叉修正已在倾角源处理。
 // 显示沿用倾角源交换后的同一 X/Y 坐标，不再额外反号。

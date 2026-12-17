@@ -327,7 +327,12 @@ def write_csv(folder,history):
     for p in history:
         row={}
         for k,v in p.items():
-            if k in columns:row.update(zip(columns[k],v))
+            if k=='elevation_bus' and isinstance(v,dict):
+                row['elevation_bus_enabled']=v.get('enabled')
+                row['elevation_command_deg']=v.get('angle_deg')
+                row['elevation_position']=v.get('position')
+                row['elevation_move_ms']=v.get('move_ms')
+            elif k in columns:row.update(zip(columns[k],v))
             elif k=='cg_estimate' and isinstance(v,dict):
                 row['cg_x_mm']=v.get('x_mm');row['cg_y_mm']=v.get('y_mm')
                 row['cg_valid']=v.get('valid');row['cg_frozen']=v.get('frozen')
@@ -526,6 +531,10 @@ def experiment_steps(config,build,run_id,outbox,commands,record=True,scheduled_d
                   'rtf':data.time/max(elapsed,.001)}
                 packet['command_us']=command_pwm.tolist()
                 if sil is not None:
+                    bus=sil.elevation_bus_state()
+                    packet['elevation_bus']=bus
+                    packet['elevation_command_deg']=bus['angle_deg'] if bus['enabled'] else None
+                    packet['elevation_measured_deg']=sil.elevation_measured_deg(data.qpos[3])
                     comp=((sil.board.telemetry or {}).get('control') or {}).get('compensation')
                     if comp is None:
                         comp=(sil.latest.get('firmware_config') or {}).get('compensation')
@@ -571,6 +580,10 @@ def experiment_steps(config,build,run_id,outbox,commands,record=True,scheduled_d
           or ((sil.board.telemetry or {}).get('control') or {}).get('compensation'))
           if sil is not None else None),
       'cg_estimate_final':normalize_result(tail.get('cg_estimate')) if tail.get('cg_estimate') else None,
+      'elevation_bus_final':tail.get('elevation_bus') if tail else None,
+      'elevation_command_measured_final':({
+          'command_deg':tail.get('elevation_command_deg'),
+          'measured_deg':tail.get('elevation_measured_deg')}) if tail and tail.get('elevation_command_deg') is not None else None,
       'preparation':preparation,'control_law':('model' if sil.latest.get('model_enabled') else 'pid') if sil is not None else cfg.control_law,
       'model_compensation':None}
     if policy or action_mode:

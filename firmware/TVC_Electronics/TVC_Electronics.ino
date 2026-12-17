@@ -1,4 +1,4 @@
-// 版本：tvc-gimbal-2.5.26
+// 版本：tvc-gimbal-2.5.27
 // TVC 实验平台：两路 MPU6050 都可以作为 PID 控制源，由网页明确切换。
 //   本 PCB 两块 MPU6050 共用主控 SDA9/SCL10。
 //   IMU1：AD0=GND，地址 0x68，INT=GPIO8；IMU2：AD0=3.3V，地址 0x69，INT=GPIO2。
@@ -42,7 +42,16 @@
 int servoOutputUs(int channel, int commandUs);
 void writePwmUs(int channel, int us);
 void pulse(int channel, int us);
+bool pulseWithMove(int channel,int us,uint16_t moveMs);
 void disablePulse(int channel);
+void beginActuatorOutputs();
+bool sendElevationOutputPulse(int outputUs,uint16_t moveMs);
+bool sendElevationMove(float angleDeg,uint16_t moveMs,bool force=false);
+bool elevationBusOutputEnabled();
+float elevationBusAngleDeg();
+uint16_t elevationBusPosition();
+uint16_t elevationBusMoveMs();
+int elevationBusOutputUs();
 void beginImu2Monitor();
 void sampleImu2Monitor();
 void beginImu1Monitor();
@@ -93,6 +102,7 @@ bool escSignalEnabled = false;
 ThrustTorqueControl thrustTorque;
 bool torquePrepared=false,torqueActive=false;
 bool actuatorPwmFault = false;
+bool actuatorBusFault = false;
 bool autoMotorAllowed = false; // 每次会话都需明确勾选授权，此标志本身不会启动电调。
 bool tiltThrottleEnabled=false;
 TiltThrottle tiltThrottle;
@@ -134,7 +144,7 @@ ServoTravelSweep servoSweep;
 void applyServoCalibration(const ServoCalibration &calibration) {
   servoCalibration=calibration;
   servoCenterUs[0]=GimbalPid::angleToUs(calibration.azimuthTenths/10.0f,0);
-  servoCenterUs[1]=constrain(GimbalPid::angleToUs(calibration.elevationDeg,1),ELEVATION_PHYSICAL_MIN_US,ELEVATION_PHYSICAL_MAX_US);
+  servoCenterUs[1]=LX824_OUTPUT_CENTER_US; // LX-824 中位 120° 固定对应等效 1500 µs。
   for(int axis=0;axis<2;++axis)if(calibration.travel[axis].zero)servoCenterUs[axis]=calibration.travel[axis].zero;
   GimbalConfig config=automaticPid.config();
   config.azimuthZero=GIMBAL_AZIMUTH_ZERO_DEG;
@@ -146,62 +156,75 @@ void applyServoCalibration(const ServoCalibration &calibration) {
   servoActual[1]=servoTarget[1]=SERVO_CENTER_US;
 }
 
+constexpr uint32_t SERVO_CALIBRATION_V10_MAGIC=0x4c583832; // "LX82"：LX-824 新标定格式。
+struct ServoCalibrationV10Record {
+  uint32_t magic;
+  uint16_t version;
+  uint16_t calibrationBytes;
+  ServoCalibration calibration;
+};
+
+bool readLegacyAzimuth(Preferences &storage,uint16_t defaultAzimuthTenths,ServoCalibration &result) {
+  ServoCalibration saved{};
+  bool found=false;
+  for(const char *key : {"cal-v9","cal-v8","cal-v7"}) {
+    saved={};
+    if(storage.getBytesLength(key)==sizeof(saved) &&
+       storage.getBytes(key,&saved,sizeof(saved))==sizeof(saved)) {found=true;break;}
+  }
+  if(!found) {
+    constexpr size_t legacySize=offsetof(ServoCalibration,travel);
+    for(int version=6;version>=1;--version) {
+      char key[]="cal-v6";
+      key[5]='0'+version;
+      saved={};
+      if(storage.getBytesLength(key)==legacySize &&
+         storage.getBytes(key,&saved,legacySize)==legacySize) {
+        if(version<6)saved.azimuthTenths=defaultAzimuthTenths;
+        found=true;
+        break;
+      }
+    }
+  }
+  if(!found)return false;
+  const bool azimuthValid=saved.azimuthTenths<=3600 && saved.azimuthReversed<=1 &&
+                          (saved.travel[0].empty()||saved.travel[0].valid(0));
+  if(!azimuthValid)return false;
+  // 仅继承方位标定；旧版 180° 俯仰的中位、方向和扫程端点全部隔离。
+  result=ServoCalibration::migrateLegacyAzimuth(saved,defaultAzimuthTenths,ELEVATION_SERVO_REVERSED);
+  return true;
+}
+
 void loadServoCalibration() {
   Preferences storage;
-  ServoCalibration calibration=servoCalibration;
-  ServoCalibration saved{};
-  bool migratePitchPositive=false;
+  ServoCalibration calibration=servoCalibration; // 默认值：LX-824 中位120°、反向既定方向。
+  bool migrated=false;
   if(storage.begin("tvc-servo",true)){
-    constexpr size_t legacySize=offsetof(ServoCalibration,travel);
-    if(storage.getBytesLength("cal-v9")==sizeof(saved)&&
-       storage.getBytes("cal-v9",&saved,sizeof(saved))==sizeof(saved)&&saved.valid()){
-      calibration=saved;
-    } else if(storage.getBytesLength("cal-v8")==sizeof(saved)&&
-       storage.getBytes("cal-v8",&saved,sizeof(saved))==sizeof(saved)&&saved.valid()){
-      calibration=saved;
-      migratePitchPositive=true;
-    } else if(storage.getBytesLength("cal-v7")==sizeof(saved)&&
-       storage.getBytes("cal-v7",&saved,sizeof(saved))==sizeof(saved)&&saved.valid()){
-      calibration=saved;
-      migratePitchPositive=true;
+    const size_t v10Length=storage.getBytesLength("cal-v10");
+    ServoCalibrationV10Record record{};
+    if(v10Length==sizeof(record) &&
+       storage.getBytes("cal-v10",&record,sizeof(record))==sizeof(record) &&
+       record.magic==SERVO_CALIBRATION_V10_MAGIC &&
+       record.version==10 && record.calibrationBytes==sizeof(ServoCalibration) &&
+       record.calibration.valid()) {
+      calibration=record.calibration;
+    } else if(v10Length==0) {
+      migrated=readLegacyAzimuth(storage,DEFAULT_AZIMUTH_SERVO_CENTER_TENTHS,calibration);
     } else {
-      for(int version=6;version>=1;--version){
-        char key[]="cal-v6";
-        key[5]='0'+version;
-        saved={};
-        if(storage.getBytesLength(key)==legacySize&&storage.getBytes(key,&saved,legacySize)==legacySize&&saved.valid()){
-          if(version<6)saved.azimuthTenths=calibration.azimuthTenths;
-          calibration=saved;
-          break;
-        }
-      }
+      // 已存在 v10 但校验失败：回到安全默认，绝不回退读取旧俯仰标定。
+      calibration=servoCalibration;
     }
     storage.end();
   }
-  if(migratePitchPositive&&calibration.travel[1].valid(1)){
-    auto &range=calibration.travel[1];
-    const int previousMin=range.min,previousMax=range.max;
-    if(calibration.elevationReversed) {
-      const int target=std::max<int>(ELEVATION_PHYSICAL_MIN_US,range.zero-ELEVATION_POSITIVE_20_DEG_US);
-      if(range.min>target)range.min=target;
-    } else {
-      const int target=std::min<int>(ELEVATION_PHYSICAL_MAX_US,range.zero+ELEVATION_POSITIVE_20_DEG_US);
-      if(range.max<target)range.max=target;
-    }
-    if((range.min!=previousMin||range.max!=previousMax)&&saveServoCalibration(calibration)){
-      // 一次性迁移到 cal-v8，后续启动不会重复扩大。
-    }
-  }
+  if(migrated)saveServoCalibration(calibration);
   applyServoCalibration(calibration);
 }
 
 bool saveServoCalibration(const ServoCalibration &calibration) {
   Preferences storage;
   if(!storage.begin("tvc-servo",false))return false;
-  const bool v9=storage.putBytes("cal-v9",&calibration,sizeof(calibration))==sizeof(calibration);
-  const bool v8=storage.putBytes("cal-v8",&calibration,sizeof(calibration))==sizeof(calibration);
-  const bool v7=storage.putBytes("cal-v7",&calibration,sizeof(calibration))==sizeof(calibration);
-  const bool saved=v9&&v8&&v7;
+  const ServoCalibrationV10Record record{SERVO_CALIBRATION_V10_MAGIC,10,sizeof(ServoCalibration),calibration};
+  const bool saved=storage.putBytes("cal-v10",&record,sizeof(record))==sizeof(record);
   storage.end();
   return saved;
 }
@@ -216,12 +239,18 @@ uint32_t crc32(const uint8_t *data, size_t length) {
 }
 
 // 调用者已持有 stateLock。方位启用位置与当前云台解算的零位一致。
-void enableServosAtCenter() {
+bool enableServosAtCenter() {
   servoEnabled=true;
   servoActual[0]=servoTarget[0]=GimbalPid::angleToUs(automaticPid.config().azimuthZero,0);
   servoActual[1]=servoTarget[1]=SERVO_CENTER_US;
   pulse(0,servoActual[0]);
-  pulse(1,servoActual[1]);
+  if(!pulseWithMove(1,servoActual[1],LX824_MANUAL_MOVE_MS)) {
+    servoEnabled=false;
+    autoEnabled=false;
+    disablePulse(0);
+    return false;
+  }
+  return true;
 }
 
 // 调用者已持有 stateLock；当前电子平台测试方案会关闭舵机 PWM 输出。
@@ -630,6 +659,7 @@ void safetyTask(void *) {
       calibrating=false;
     }
     if(actuatorPwmFault)latchFault("PWM_INIT");
+    if(actuatorBusFault)latchFault("SERVO_BUS");
     if (!fault[0]) {
       gimbalTiltValid=false;
       if (worldReady && imuUsable(nowUs)) {
@@ -666,10 +696,10 @@ void safetyTask(void *) {
           if(operatingMode==MODE_ATTITUDE && !imuFresh(nowUs))latchFault("IMU_TIMEOUT");
           else{
             if(operatingMode==MODE_ATTITUDE){
-              if(!servoEnabled)enableServosAtCenter();
-              if(!torquePrepared && !autoEnabled){automaticPid.reset();autoEnabled=true;}
+              if(!servoEnabled && !enableServosAtCenter())latchFault("SERVO_BUS");
+              if(!fault[0] && !torquePrepared && !autoEnabled){automaticPid.reset();autoEnabled=true;}
             }
-            escArming=false;escArmed=true;
+            if(!fault[0]){escArming=false;escArmed=true;}
           }
         }
       }
@@ -695,11 +725,16 @@ void safetyTask(void *) {
         writePwmUs(servoSweep.axis,servoSweep.current);
       } else if (servoEnabled) {
         const auto &travel=automaticPid.config().travel;
-        for(int i=0;i<2;++i){
-          servoTarget[i]=travel.clamp(i,servoTarget[i]);
-          const int step=constrain(servoTarget[i]-servoActual[i],-SERVO_SLEW_US_PER_TICK,SERVO_SLEW_US_PER_TICK);
-          servoActual[i]=travel.clamp(i,servoActual[i]+step);
-          pulse(i,servoActual[i]);
+        servoTarget[0]=travel.clamp(0,servoTarget[0]);
+        const int azimuthStep=constrain(servoTarget[0]-servoActual[0],-SERVO_SLEW_US_PER_TICK,SERVO_SLEW_US_PER_TICK);
+        servoActual[0]=travel.clamp(0,servoActual[0]+azimuthStep);
+        pulse(0,servoActual[0]);
+        if(autoEnabled) {
+          // 自动控制每 10 ms 下发一次并限速；手动物理角已由命令直接以 800 ms 发出。
+          servoTarget[1]=travel.clamp(1,servoTarget[1]);
+          const int elevationStep=constrain(servoTarget[1]-servoActual[1],-SERVO_SLEW_US_PER_TICK,SERVO_SLEW_US_PER_TICK);
+          servoActual[1]=travel.clamp(1,servoActual[1]+elevationStep);
+          pulse(1,servoActual[1]);
         }
       }
       if (cgServoEnabled && cgServoDirection) {
@@ -847,7 +882,8 @@ void handleFrame(char *line, int source) {
         if(!integerIn(doc["delta_us"],-ServoTravelSweep::maxStepUs,ServoTravelSweep::maxStepUs)||!doc["delta_us"].as<int>())reason="SERVO_CALIBRATION_RANGE";
         else{servoSweep.nudge(doc["delta_us"].as<int>());++epoch;ok=true;reason="SERVO_TRAVEL_STEP";}
       } else if(!strcmp(command,"servo_travel_zero")){
-        servoSweep.captureZero();++epoch;ok=true;reason="SERVO_TRAVEL_ZERO";
+        if(servoSweep.axis==1 && servoSweep.current!=LX824_OUTPUT_CENTER_US)reason="SERVO_TRAVEL_ZERO_FIXED";
+        else{servoSweep.captureZero();++epoch;ok=true;reason="SERVO_TRAVEL_ZERO";}
       } else if(!strcmp(command,"servo_travel_capture")){
         const char *endpoint=doc["endpoint"]|"";
         if((strcmp(endpoint,"min")&&strcmp(endpoint,"max"))||
@@ -859,7 +895,7 @@ void handleFrame(char *line, int source) {
         const int axis=servoSweep.axis, zero=servoSweep.range.zero;
         proposed.travel[axis]=servoSweep.range;
         if(axis==0)proposed.azimuthTenths=lroundf(GimbalPid::usToAngle(zero,0)*10);
-        else proposed.elevationDeg=lroundf(GimbalPid::usToAngle(zero,1));
+        else proposed.elevationDeg=DEFAULT_ELEVATION_SERVO_CENTER_DEG;
         if(!saveServoCalibration(proposed))reason="SERVO_CALIBRATION_SAVE";
         else {
           stopOutputs();
@@ -929,7 +965,8 @@ void handleFrame(char *line, int source) {
       else{automaticPid.reset();referenceTime=esp_timer_get_time();++referenceId;++epoch;ok=true;reason="WORLD_HEADING_ZEROED";}
     } else if(!strcmp(command,"servo_calibrate")) {
       if(servoEnabled||cgServoEnabled||escArmed||escArming||calibrating)reason="STOP_OUTPUTS_FIRST";
-      else if(!doc["azimuth_deg"].is<float>()||!isfinite(doc["azimuth_deg"].as<float>())||doc["azimuth_deg"].as<float>()<0||doc["azimuth_deg"].as<float>()>360||!integerIn(doc["elevation_deg"],140,210)||
+      else if(!doc["azimuth_deg"].is<float>()||!isfinite(doc["azimuth_deg"].as<float>())||doc["azimuth_deg"].as<float>()<0||doc["azimuth_deg"].as<float>()>360||
+              !integerIn(doc["elevation_deg"],120,120)||
               !doc["azimuth_reversed"].is<bool>()||!doc["elevation_reversed"].is<bool>())reason="SERVO_CALIBRATION_RANGE";
       else {
         ServoCalibration proposed{uint16_t(lroundf(doc["azimuth_deg"].as<float>()*10)),doc["elevation_deg"].as<uint16_t>(),
@@ -1092,7 +1129,11 @@ void handleFrame(char *line, int source) {
       }
     } else if(!strcmp(command,"servo_enable")) {
       if(operatingMode!=MODE_MANUAL)reason="MODE_LOCKED";
-      else if(ready && !servoEnabled){automaticPid.reset();autoEnabled=false;++epoch;enableServosAtCenter();ok=true;reason="SERVO_ENABLED";}else reason="NOT_READY";
+      else if(ready && !servoEnabled){
+        automaticPid.reset();autoEnabled=false;++epoch;
+        if(enableServosAtCenter()){ok=true;reason="SERVO_ENABLED";}
+        else reason="SERVO_BUS";
+      }else reason="NOT_READY";
     } else if(!strcmp(command,"servo_disable")) {
       if(operatingMode!=MODE_MANUAL)reason="MODE_LOCKED";
       else{++epoch;stopServoOutput();ok=true;reason="SERVO_DISABLED";}
@@ -1102,8 +1143,31 @@ void handleFrame(char *line, int source) {
       else if(!doc["epoch"].is<uint32_t>() || doc["epoch"].as<uint32_t>()!=epoch)reason="OLD_EPOCH";
       else if(!integerIn(doc["x"],automaticPid.config().travel.low[0],
                                   automaticPid.config().travel.high[0]))reason="AZIMUTH_LIMIT";
-      else if(!integerIn(doc["y"],automaticPid.config().travel.low[1],automaticPid.config().travel.high[1]))reason="ELEVATION_LIMIT";
-      else{servoTarget[0]=doc["x"];servoTarget[1]=doc["y"];ok=true;reason="SERVO_ACCEPTED";}
+      else if(doc.containsKey("elevation_deg")) {
+        const float angle=doc["elevation_deg"].as<float>();
+        const auto limits=servoCalibration.manualPhysicalRangeDeg();
+        if(!doc["elevation_deg"].is<float>() || !isfinite(angle) || angle<0 || angle>240)reason="ELEVATION_LIMIT";
+        else if(angle<limits.low-0.01f || angle>limits.high+0.01f)reason="ELEVATION_MECHANICAL_LIMIT";
+        else {
+          if(!sendElevationMove(angle,LX824_MANUAL_MOVE_MS,false))reason="SERVO_BUS";
+          else {
+            servoTarget[0]=doc["x"];
+            const int outputUs=Lx824Protocol::angleToOutputPulse(angle);
+            const int logicalUs=servoCalibration.direction(1)>0?outputUs:3000-outputUs;
+            servoActual[1]=servoTarget[1]=logicalUs;
+            ok=true;reason="SERVO_ACCEPTED";
+          }
+        }
+      } else if(!integerIn(doc["y"],automaticPid.config().travel.low[1],automaticPid.config().travel.high[1]))reason="ELEVATION_LIMIT";
+      else{
+        const int boundedY=automaticPid.config().travel.clamp(1,doc["y"]);
+        if(!pulseWithMove(1,boundedY,LX824_MANUAL_MOVE_MS))reason="SERVO_BUS";
+        else {
+          servoTarget[0]=doc["x"];
+          servoTarget[1]=servoActual[1]=boundedY;
+          ok=true;reason="SERVO_ACCEPTED";
+        }
+      }
     } else if(!strcmp(command,"cg_servo_enable")) {
       if(escArmed||escArming)reason="STOP_ESC_FIRST";
       else if(!ready)reason="NOT_READY";
@@ -1206,9 +1270,14 @@ void handleFrame(char *line, int source) {
       else if(!ready||!worldReady||!mountingCalibrated||!gimbalTiltValid||((escArmed||escArming)&&!autoMotorAllowed))reason="NOT_READY";
       else if(doc["tilt_throttle"].as<bool>()&&(!autoMotorAllowed||!escArmed||escArming||!escConfigured||!tiltThrottle.valid()))reason="THROTTLE_NOT_READY";
       else{tiltThrottle.reset();tiltThrottleEnabled=doc["tilt_throttle"].as<bool>();++epoch;
+        bool enabledOk=true;
         if(useTorque&&!torqueActive){thrustTorque.reset();torqueActive=true;}
-        if(!autoEnabled){autoTargetX=autoTargetY=0;automaticPid.reset();autoEnabled=true;if(!servoEnabled)enableServosAtCenter();}
-        ok=true;reason="AUTO_ENABLED";}
+        if(!autoEnabled){
+          autoTargetX=autoTargetY=0;automaticPid.reset();autoEnabled=true;
+          if(!servoEnabled && !enableServosAtCenter()){autoEnabled=false;reason="SERVO_BUS";enabledOk=false;}
+        }
+        if(enabledOk){ok=true;reason="AUTO_ENABLED";}
+      }
     } else if(!strcmp(command,"auto_disable")) {
       if(operatingMode!=MODE_ATTITUDE)reason="MODE_LOCKED";
       else{stopOutputs();ok=true;reason="AUTO_DISABLED";}
@@ -1291,8 +1360,15 @@ void telemetry() {
   auto servo=outputs.createNestedArray("servo_us");servo.add(servoActual[0]);servo.add(servoActual[1]);
   // servo_us 保留逻辑舵角指令的脉宽表示，供 Studio 和历史记录计算角度。
   auto servoPwm=outputs.createNestedArray("servo_pwm_us");
-  for(int k=0;k<2;++k)servoPwm.add(servoSweep.axis>=0?(servoSweep.axis==k?servoSweep.current:0):
-      (servoEnabled?servoOutputUs(k,servoActual[k]):0));
+  servoPwm.add(servoSweep.axis>=0?(servoSweep.axis==0?servoSweep.current:0):
+      (servoEnabled?servoOutputUs(0,servoActual[0]):0));
+  servoPwm.add(servoSweep.axis>=0?(servoSweep.axis==1?servoSweep.current:0):
+      (servoEnabled?elevationBusOutputUs():0));
+  auto elevationBusInfo=outputs.createNestedObject("elevation_bus");
+  elevationBusInfo["enabled"]=servoEnabled&&elevationBusOutputEnabled();
+  elevationBusInfo["angle_deg"]=elevationBusAngleDeg();
+  elevationBusInfo["position"]=elevationBusPosition();
+  elevationBusInfo["move_ms"]=elevationBusMoveMs();
   auto cgServo=outputs.createNestedObject("cg_servo");
   cgServo["enabled"]=cgServoEnabled;
   cgServo["command_us"]=cgServoUs;
@@ -1383,7 +1459,7 @@ void telemetry() {
   control["mount_reference_ready"]=guidedMount;
   control["mount_yaw_deg"]=controlMountYawDeg(controlSource);
   auto ranges=outputs.createNestedArray("servo_range_deg");ranges.add(360);ranges.add(270);
-  auto physicalRanges=outputs.createNestedArray("servo_output_range_deg");physicalRanges.add(360);physicalRanges.add(180);
+  auto physicalRanges=outputs.createNestedArray("servo_output_range_deg");physicalRanges.add(360);physicalRanges.add(240);
   const auto &commandTravel=automaticPid.config().travel;
   auto azimuthLimits=outputs.createNestedArray("azimuth_limits_deg");
   azimuthLimits.add(GimbalPid::usToAngle(commandTravel.low[0],0));
@@ -1391,6 +1467,10 @@ void telemetry() {
   auto elevationLimits=outputs.createNestedArray("elevation_limits_deg");
   elevationLimits.add(commandTravel.calibrated?GimbalPid::usToAngle(commandTravel.low[1],1):ELEVATION_MIN_DEG);
   elevationLimits.add(commandTravel.calibrated?GimbalPid::usToAngle(commandTravel.high[1],1):ELEVATION_MAX_DEG);
+  const auto manualElevation=servoCalibration.manualPhysicalRangeDeg();
+  auto manualElevationLimits=outputs.createNestedArray("elevation_manual_limits_deg");
+  manualElevationLimits.add(manualElevation.low);
+  manualElevationLimits.add(manualElevation.high);
   auto throttle=control.createNestedObject("tilt_throttle");
   throttle["enabled"]=tiltThrottleEnabled;throttle["tilt_deg"]=tiltThrottle.tilt;throttle["target_pct"]=tiltThrottle.requested;throttle["output_pct"]=tiltThrottle.percent;
   throttle["rate_dps"]=tiltThrottle.rate;throttle["rate_mode"]="TARGET_ERROR";throttle["rate_gain_pct_dps"]=tiltThrottle.config.rateGain;
@@ -1491,6 +1571,7 @@ void onNetworkDisconnect(uint8_t client) {
 }
 
 void setup() {
+  beginActuatorOutputs();
   for(int i=0;i<=CG_SERVO_CHANNEL;++i)disablePulse(i);
   Serial.begin(SERIAL_BAUD);
   snprintf(bootId,sizeof(bootId),"%08lx%08lx",(unsigned long)esp_random(),(unsigned long)esp_random());

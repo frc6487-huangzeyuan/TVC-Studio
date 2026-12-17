@@ -67,7 +67,9 @@ export function isTelemetry(p){
   const o=p.outputs;
   if(!o||typeof o.servo_enabled!=='boolean'||!Array.isArray(o.servo_us)||o.servo_us.length!==2||!o.servo_us.every(Number.isFinite)||typeof o.esc_armed!=='boolean'||typeof o.esc_arming!=='boolean'||typeof o.esc_configured!=='boolean'||typeof o.esc_signal_enabled!=='boolean'||!Number.isFinite(o.esc_us))return false;
   if(o.servo_range_deg?.[0]!==360||o.servo_range_deg?.[1]!==270)return false;
-  if(o.servo_output_range_deg!==undefined&&(!Array.isArray(o.servo_output_range_deg)||o.servo_output_range_deg.length!==2||o.servo_output_range_deg[0]!==360||o.servo_output_range_deg[1]!==180))return false;
+  if(o.servo_output_range_deg!==undefined&&(!Array.isArray(o.servo_output_range_deg)||o.servo_output_range_deg.length!==2||o.servo_output_range_deg[0]!==360||![180,240].includes(o.servo_output_range_deg[1])))return false;
+  if(o.elevation_bus!==undefined){const b=o.elevation_bus;if(!b||typeof b.enabled!=='boolean'||!Number.isFinite(b.angle_deg)||b.angle_deg<-.001||b.angle_deg>240.001||!Number.isFinite(b.position)||b.position<-.001||b.position>1000.001||!Number.isFinite(b.move_ms)||b.move_ms<0||b.move_ms>30000)return false;}
+  if(o.elevation_manual_limits_deg!==undefined&&(!Array.isArray(o.elevation_manual_limits_deg)||o.elevation_manual_limits_deg.length!==2||!o.elevation_manual_limits_deg.every(v=>Number.isFinite(v)&&v>=0&&v<=240)||o.elevation_manual_limits_deg[0]>o.elevation_manual_limits_deg[1]))return false;
   if(o.esc_configured&&(!Number.isInteger(o.esc_stop_us)||o.esc_stop_us<900||o.esc_stop_us>2100||!Number.isInteger(o.esc_min_us)||o.esc_min_us<900||o.esc_min_us>=o.esc_stop_us||!Number.isInteger(o.esc_max_us)||o.esc_max_us<=o.esc_stop_us||o.esc_max_us>2100))return false;
   if((o.esc_armed||o.esc_arming)&&(!o.esc_configured||!o.esc_signal_enabled))return false;
   const tt=p.control.tilt_throttle;

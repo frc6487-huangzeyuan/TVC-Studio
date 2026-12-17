@@ -14,11 +14,90 @@ MOUNTS=(np.array([[0.,0.,1.],[0.,1.,0.],[-1.,0.,0.]]),np.eye(3))
 FIRMWARE_AXES_FROM_MODEL=np.array([[0.,-1.,0.],[1.,0.,0.],[0.,0.,1.]])
 
 class SILPlant:
-    def __init__(self,build):
-        self.board=FirmwareSIL(build['dll']);self.last_heartbeat=self.board.now
+    def __init__(self,build,nvs=None):
+        self.board=FirmwareSIL(build['dll'],nvs);self.last_heartbeat=self.board.now
         self.latest={};self.protocol=[]
+        self._lx824_buffer=bytearray();self.lx824_frames=[];self.lx824_invalid_bytes=0
+        self.lx824_command={'enabled':False,'angle_deg':120.0,'position':500,'move_ms':0,'time_us':None}
         # 2.5.15+ 在倾角源交换 X/Y；旧快照未声明该字段，保持已标定轴不变。
         self.axis_mapping=FIRMWARE_AXES_FROM_MODEL if build.get('axis_mapping')=='swapped' else np.eye(3)
+
+    @staticmethod
+    def _decode_lx824_frames(buffer,frames,invalid):
+        while True:
+            start=buffer.find(b'\x55\x55')
+            if start<0:
+                if buffer[-1:]==b'\x55':invalid+=max(0,len(buffer)-1);del buffer[:-1]
+                else:invalid+=len(buffer);buffer.clear()
+                return invalid
+            if start:
+                invalid+=start;del buffer[:start]
+            if len(buffer)<4:return invalid
+            if buffer[2]!=0xFE or buffer[3] not in (3,7):
+                invalid+=1;del buffer[0];continue
+            length=6 if buffer[3]==3 else 10
+            if len(buffer)<length:return invalid
+            frame=bytes(buffer[:length])
+            if buffer[3]==7:
+                if buffer[4]!=0x01 or ((~sum(buffer[2:9]))&0xFF)!=buffer[9]:
+                    invalid+=1;del buffer[0];continue
+                position=buffer[5]|(buffer[6]<<8);move_ms=buffer[7]|(buffer[8]<<8)
+                if position>1000 or move_ms>30000:
+                    invalid+=1;del buffer[0];continue
+                frames.append({'kind':'move','position':position,'move_ms':move_ms,'angle_deg':position*240.0/1000.0,'raw':frame.hex()})
+            else:
+                if buffer[4]!=0x0C or ((~sum(buffer[2:5]))&0xFF)!=buffer[5]:
+                    invalid+=1;del buffer[0];continue
+                frames.append({'kind':'stop','raw':frame.hex()})
+            del buffer[:length]
+
+    def _consume_lx824(self):
+        raw=self.board.drain_serial2()
+        if not raw:return
+        self._lx824_buffer.extend(raw)
+        before=len(self.lx824_frames)
+        self.lx824_invalid_bytes=self._decode_lx824_frames(self._lx824_buffer,self.lx824_frames,self.lx824_invalid_bytes)
+        for frame in self.lx824_frames[before:]:
+            frame={**frame,'time_us':int(self.board.now)}
+            if frame['kind']=='move':
+                self.lx824_command={'enabled':True,'angle_deg':frame['angle_deg'],
+                                     'position':frame['position'],'move_ms':frame['move_ms'],'time_us':frame['time_us']}
+            else:
+                self.lx824_command={**self.lx824_command,'enabled':False,'move_ms':0,'time_us':frame['time_us']}
+        self.lx824_frames=self.lx824_frames[-40:]
+
+    def _advance(self):
+        state=self.board.advance(1000);self._consume_lx824()
+        state['lx824_serial']={
+            'frames':len(self.lx824_frames),'invalid_bytes':self.lx824_invalid_bytes,
+            'last_frame':self.lx824_frames[-1] if self.lx824_frames else None,
+            'command':dict(self.lx824_command),
+        }
+        self.latest=state;return state
+
+    def _is_lx824(self,state=None):
+        state=state or self.latest or self.board.state
+        return bool(state.get('elevation_bus') is not None or (state.get('serial2') or {}).get('begun'))
+
+    def elevation_bus_state(self,state=None):
+        """来自实际 Serial2 字节流的俯仰指令；不是舵机编码器反馈。"""
+        state=state or self.latest or self.board.state
+        command=self.lx824_command
+        enabled=bool(state.get('servo_enabled') and command.get('enabled'))
+        return {'enabled':enabled,'angle_deg':float(command['angle_deg']),'position':int(command['position']),
+                'move_ms':int(command['move_ms']) if enabled else int(command.get('move_ms',0)),
+                'command_only':True,'source':'parsed_serial2'}
+
+    def elevation_equivalent_us(self,state=None):
+        state=state or self.latest or self.board.state
+        bus=self.elevation_bus_state(state)
+        return 500.0+bus['angle_deg']*2000.0/240.0 if bus['enabled'] else 0.0
+
+    def elevation_measured_deg(self,qpos_elevation_rad,state=None):
+        """MuJoCo 关节反演得到的物理舵角估计；仅用于 SIL 对照，不是编码器反馈。"""
+        state=state or self.latest or self.board.state
+        direction=(state.get('servo_direction') or [1,-1])[1]
+        return 120.0+direction*math.degrees(qpos_elevation_rad)
 
     def sample(self,accel,gyro):
         for source,mount in enumerate(MOUNTS,1):
@@ -27,14 +106,15 @@ class SILPlant:
     def tick(self):
         if self.board.now-self.last_heartbeat>=500000:
             self.board.send('heartbeat');self.last_heartbeat=self.board.now
-        self.latest=self.board.advance(1000)
+        self._advance()
         if self.latest['fault']:raise RuntimeError('仿真固件故障：'+self.latest['fault'])
         return self.latest
 
     def output(self,out):
         state=self.latest or self.board.state
         # 使用 LEDC 量化后的实际输出，禁用通道输出为 0，绝不把目标角当实际 PWM。
-        out.pwm_us[:]=state['pwm_us'][:2]
+        out.pwm_us[0]=state['pwm_us'][0]
+        out.pwm_us[1]=self.elevation_equivalent_us(state) if self._is_lx824(state) else state['pwm_us'][1]
         esc=state['pwm_us'][2]
         out.throttle_pct=max(0.,min(100.,(esc-1500.)/5.)) if state['esc_armed'] else 0.
         out.estimated_lean_deg[:]=state['lean_deg'];out.pid[:]=state['pid']
@@ -56,8 +136,7 @@ class SILPlant:
     def model_target(self,trim,command_us=None):
         """把固件实际 PWM 或给定逻辑指令经舵机中位、反向和行程换算成模型关节角。
 
-        固件俯仰使用 270°逻辑刻度，驱动的是 180°实体舵机并带非对称脉宽补偿。
-        因此必须从实际物理 PWM（或固件同一换算函数的输出）反推喷口转角。
+        LX-824 从真实 Serial2 指令帧反推实体角；旧固件从实际 LEDC PWM 反推。
         """
         state=self.latest or self.board.state
         if not state.get('servo_enabled'):return None
@@ -67,7 +146,21 @@ class SILPlant:
             pwm=command_us if command_us is not None else state.get('pwm_us',[1500.,1500.,0.])
             return np.array([(pwm[0]-1500)*math.pi/1000+trim,
                              (pwm[1]-1500)*math.radians(270)/2000])
-        pwm=state.get('pwm_us',[0.,0.,0.])
+        pwm=list(state.get('pwm_us',[0.,0.,0.]))
+        if self._is_lx824(state):
+            angle=None
+            if command_us is not None:
+                mapper=getattr(self.board.lib,'sil_servo_output_us',None)
+                if mapper is not None:
+                    mapper.argtypes=[ct.c_int,ct.c_int];mapper.restype=ct.c_int
+                    equivalent=mapper(1,int(round(command_us[1])))
+                    angle=max(0.,min(240.,(equivalent-500.)*240./2000.))
+            else:
+                bus=self.elevation_bus_state(state)
+                if bus['enabled']:angle=bus['angle_deg']
+            if angle is None:return None
+            return np.array([trim+direction[0]*(pwm[0]-center[0])*math.pi/1000,
+                             direction[1]*math.radians(angle-120.)])
         if command_us is not None:
             mapper=getattr(self.board.lib,'sil_servo_output_us',None)
             if mapper is None:
@@ -75,7 +168,7 @@ class SILPlant:
                                  (command_us[1]-1500)*math.radians(270)/2000])
             mapper.argtypes=[ct.c_int,ct.c_int];mapper.restype=ct.c_int
             pwm=[mapper(0,int(round(command_us[0]))),mapper(1,int(round(command_us[1])))]
-        # 方位 360°/2000µs，俯仰实体 180°/2000µs；反向设置抵消舵盘机械反向。
+        # 旧固件方位 360°/2000µs，俯仰实体 180°/2000µs；反向设置抵消舵盘机械反向。
         return np.array([trim+direction[0]*(pwm[0]-center[0])*math.pi/1000,
                          direction[1]*(pwm[1]-center[1])*math.pi/2000])
 
@@ -100,13 +193,16 @@ class SILPlant:
             # 校准尚无安装参考时的故障是预期步骤，仍由真实协议恢复。
             if board.now-self.last_heartbeat>=500000:
                 board.send('heartbeat');self.last_heartbeat=board.now
-            self.latest=board.advance();steps+=1
-            pwm=self.latest['pwm_us'][:2]
+            self._advance();steps+=1
+            pwm=[self.latest['pwm_us'][0],self.elevation_equivalent_us() if self._is_lx824() else self.latest['pwm_us'][1]]
             if steps-last_packet>=20:
                 last_packet=steps
                 outbox.put({'kind':'frame','status':'starting','run_id':run_id,'time':0,'pose':poses(model,data),
                             'x':0.,'y':0.,'est_x':self.latest['lean_deg'][0],'est_y':self.latest['lean_deg'][1],
                             'pwm':pwm,'servo_deg':[math.degrees(data.qpos[2]-trim)+180,math.degrees(data.qpos[3])+135],
+                            'elevation_bus':self.elevation_bus_state(),
+                            'elevation_command_deg':self.elevation_bus_state()['angle_deg'] if self.elevation_bus_state()['enabled'] else None,
+                            'elevation_measured_deg':self.elevation_measured_deg(data.qpos[3]),
                             'thrust':0.,'throttle':0.,'pid':self.latest['pid'],'limited':False,'samples':self.latest['samples2'],
                             'age_ms':self.latest['sample_age_us']/1000,'rtf':1.,'gyro':[0.,0.,0.],'accel':[0.,0.,1.],
                             'message':phase,'firmware_state':self.latest})
@@ -185,7 +281,7 @@ class SILPlant:
         if cfg.throttle_mode=='tilt_rate':board.command('auto_enable',tilt_throttle=True)
         else:board.command('esc',us=round(1500+cfg.throttle_pct*5))
         data.time=0
-        mujoco.mj_forward(model,data);self.latest=board.state
+        mujoco.mj_forward(model,data);self._advance()
         return {'status':'completed','duration_s':(board.now-start)/1e6,'source':'firmware calibration and ESC arming',
                 'virtual_nvs':board.nvs(),'firmware_config':board.state.get('firmware_config',{}),
                 'sensor_to_body':[m.tolist() for m in MOUNTS],

@@ -121,7 +121,10 @@ export function createAttitudePreview({get,settings,changed=()=>{}}){
     get('preview-status').className='badge '+(sim?'simulation-badge':valid?'live':'');
     output('preview-scope',sim?'当前图形来自本地模拟输入；真实硬件控制保持独立。':'箭体使用设备姿态；TVC 使用 PWM 角度指令，没有舵机位置反馈。');
     output('preview-model-note',sim?(manual?'手动几何预览 · 不模拟机械响应':'静态 P 指向试算 · 不含 I/D、运动限速、气动力或下降轨迹'):'指令几何预览 · 不表示实物已到位');
-    output('preview-azimuth',valid?`${fmt(az)}°`:'—°');output('preview-elevation',valid?`${fmt(el)}°（偏转 ${fmt(el-135)}°）`:'—°');
+    const pitchOutputs=packet?.outputs,lxPitch=!sim&&(pitchOutputs?.elevation_bus!==undefined||pitchOutputs?.servo_output_range_deg?.[1]===240);
+    const busAngle=pitchOutputs?.elevation_bus?.angle_deg,reversed=packet?.control?.servo_calibration?.elevation_reversed===true;
+    const physicalAngle=Number.isFinite(busAngle)?busAngle:Math.max(0,Math.min(240,120+(reversed?-1:1)*(el-135)*240/270));
+    output('preview-azimuth',valid?`${fmt(az)}°`:'—°');output('preview-elevation',valid?(lxPitch?`${fmt(physicalAngle)}° 实体（逻辑 ${fmt(el)}°）`:`${fmt(el)}°（偏转 ${fmt(el-135)}°）`):'—°');
     const dir=gimbalDirection(az,el,cfg.azimuth_zero_deg);
     output('preview-direction',valid?vector(dir):'— / — / —');
     output('preview-tilt',valid?`${fmt(Math.acos(clamp(r[8],-1,1))/RAD)}°`:'—°');

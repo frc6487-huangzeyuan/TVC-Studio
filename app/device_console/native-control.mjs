@@ -230,19 +230,34 @@ async function showPage(view){
   if(S.mode)await run(view==='auto'?'已切换到自动回正。':'已切换到手动控制。',()=>switchDeviceMode(view));
 }
 
+function usesLxPitch(){return S.tele?.outputs?.servo_output_range_deg?.[1]===240||S.tele?.outputs?.elevation_bus!==undefined;}
+function pitchCenter(){return usesLxPitch()?120:135;}
 function servoValues(){
-  const values={x:angleToUs($('servo-x').value,0),y:angleToUs($('servo-y').value,1)};
-  for(const [axis,key] of [[0,'x'],[1,'y']]){
-    const limits=S.tele?.outputs?.[axis===0?'azimuth_limits_deg':'elevation_limits_deg'];
-    const angle=servoUsToAngle(values[key],axis);
-    if(limits&&(angle<limits[0]-.1||angle>limits[1]+.1))throw new Error('舵机指令超出设备报告的有效行程');
+  const x=angleToUs($('servo-x').value,0);
+  const azimuthLimits=S.tele?.outputs?.azimuth_limits_deg;
+  const azimuth=servoUsToAngle(x,0);
+  if(azimuthLimits&&(azimuth<azimuthLimits[0]-.1||azimuth>azimuthLimits[1]+.1))throw new Error('方位指令超出设备报告的有效行程');
+  if(usesLxPitch()){
+    const elevation=Number($('servo-y').value);
+    const limits=S.tele?.outputs?.elevation_manual_limits_deg;
+    if(!Number.isFinite(elevation)||elevation<0||elevation>240)throw new Error('俯仰实体角须在 0～240°内');
+    if(limits&&(elevation<limits[0]-.01||elevation>limits[1]+.01))throw new Error('俯仰指令超出设备机械限位');
+    return {x,elevation_deg:elevation};
   }
+  const values={x,y:angleToUs($('servo-y').value,1)};
+  const limits=S.tele?.outputs?.elevation_limits_deg;
+  const angle=servoUsToAngle(values.y,1);
+  if(limits&&(angle<limits[0]-.1||angle>limits[1]+.1))throw new Error('俯仰指令超出设备报告的有效行程');
   return values;
 }
-async function sendServo(){if(!S.tele?.outputs.servo_enabled)return;await command('servo',{epoch:S.epoch,...servoValues()});}
+async function sendServo(){
+  if(!S.tele?.outputs.servo_enabled)return;
+  if(S.tele?.outputs?.elevation_bus?.enabled===false)throw new Error('俯仰 LX-824 总线未使能，无法发送舵机指令');
+  await command('servo',{epoch:S.epoch,...servoValues()});
+}
 let servoTimer=0;
 function queueServo(){clearTimeout(servoTimer);servoTimer=setTimeout(()=>run('舵机角度已更新。',sendServo),80);}
-async function enableServos(){return operation('servo',async t=>{S.heartbeat=true;await command('heartbeat',{},1800,t);check(t);const ack=await command('servo_enable',{},1800,t);await waitTelemetry(p=>p.epoch>=ack.epoch&&p.outputs.servo_enabled,2000,t);$('servo-x').value=180;$('servo-y').value=135;updateLabels();});}
+async function enableServos(){return operation('servo',async t=>{S.heartbeat=true;await command('heartbeat',{},1800,t);check(t);const ack=await command('servo_enable',{},1800,t);await waitTelemetry(p=>p.epoch>=ack.epoch&&p.outputs.servo_enabled,2000,t);$('servo-x').value=180;$('servo-y').value=pitchCenter();updateLabels();});}
 async function disableServos(){await stopPart('servo_disable');}
 
 // GPIO7 是位置舵机：按住续期、松开保持；400 ms 固件超时仍独立生效。
@@ -729,5 +744,5 @@ function nativePageHide(){resetAutoMotor();cancelActions();S.heartbeat=false;if(
 export function activate(){if(nativeTimer!==null)return;nativeTimer=setInterval(nativeTick,200);document.addEventListener('visibilitychange',nativeVisibility);window.addEventListener('pagehide',nativePageHide);render();}
 export async function deactivate(){if(nativeTimer!==null){clearInterval(nativeTimer);nativeTimer=null;}document.removeEventListener('visibilitychange',nativeVisibility);window.removeEventListener('pagehide',nativePageHide);if(S.mode)await disconnect(true);}
 export async function setView(view){S.view=view;if(S.mode)await switchDeviceMode(view);render();}
-export async function centerServo(){const x=$('servo-x'),y=$('servo-y');if(x)x.value='180';if(y)y.value='135';await sendServo();}
+export async function centerServo(){const x=$('servo-x'),y=$('servo-y');if(x)x.value='180';if(y)y.value=String(pitchCenter());await sendServo();}
 export {captureMount,run,connectUsb,connectWifi,disconnect,stopAll,stopAutomatic,recalibrate,switchImuSource,enableServos,disableServos,queueServo,startMotor,stopMotor,queueMotor,toggleTiltThrottle,startAutomatic,toggleAutoMotor,startAutoMotor,queueAutoMotor,applyPid};

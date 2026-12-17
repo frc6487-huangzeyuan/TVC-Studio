@@ -119,8 +119,9 @@ class FirmwareSIL:
     def __init__(self,dll,nvs=None):
         self.lib=ct.CDLL(dll);self.seq=0;self.frames=[];self.telemetry=None
         self.session='studio-sil-session';self.events=[]
-        for name in ('sil_observe','sil_drain','sil_nvs','sil_error'):
-            getattr(self.lib,name).restype=ct.c_char_p
+        for name in ('sil_observe','sil_drain','sil_drain_serial2','sil_nvs','sil_error'):
+            function=getattr(self.lib,name,None)
+            if function is not None:function.restype=ct.c_char_p
         self.lib.sil_boot.argtypes=[ct.c_char_p]
         self.lib.sil_advance.argtypes=[ct.c_uint64]
         self.lib.sil_time.restype=ct.c_uint64
@@ -150,6 +151,13 @@ class FirmwareSIL:
             if frame['type']=='telemetry':self.telemetry=frame
         # 防止长实验无限积累遥测；操作记录另存 events。
         self.frames=self.frames[-30:]
+
+    def drain_serial2(self):
+        """返回本次推进期间 GPIO5 实际写出的 LX-824 字节，不把内部状态当作线路数据。"""
+        function=getattr(self.lib,'sil_drain_serial2',None)
+        if function is None:return b''
+        text=function().decode('ascii')
+        return bytes.fromhex(text) if text else b''
 
     def send(self,cmd,**fields):
         self.observe();self.seq+=1

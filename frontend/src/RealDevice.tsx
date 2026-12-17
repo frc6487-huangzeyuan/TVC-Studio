@@ -23,6 +23,7 @@ type Entry={id:string;status:string;transport:string;count:number;started_utc:st
 type Live={packet:Packet;transport:'usb'|'wifi';received:number};
 type Point={time:number;x:number;y:number;target_x:number;target_y:number};
 const format=(n:unknown,d=2)=>typeof n==='number'&&Number.isFinite(n)?n.toFixed(d):'—';
+const LX824_RANGE_DEG=240,LX824_CENTER_DEG=120,LX824_LOGICAL_RANGE_DEG=270;
 const vector=(v:unknown,d=2)=>Array.isArray(v)&&v.length===3?v.map(n=>format(n,d)).join(' / '):'—';
 async function request(path:string,body?:unknown){const r=await fetch('/api/real'+path,body===undefined?undefined:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const data=await r.json();if(!r.ok)throw new Error(typeof data.detail==='string'?data.detail:'请求失败');return data;}
 
@@ -51,7 +52,7 @@ export default function RealDevice({runs,api,replay,backendConnected,onActivityC
  const [model,setModel]=useState<DeviceModelBody[]|null>(null),[modelError,setModelError]=useState('');
  const [snap,setSnap]=useState<Snapshot|null>(null),[live,setLive]=useState<Live|null>(null),[now,setNow]=useState(performance.now()),[points,setPoints]=useState<Point[]>([]);
  const [records,setRecords]=useState<Entry[]>([]),[recording,setRecording]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[cgEstimate,setCgEstimate]=useState<CgEstimate|null>(null);
- const [servoX,setServoX]=useState(180),[servoY,setServoY]=useState(135),[motor,setMotor]=useState(25),[autoMotor,setAutoMotor]=useState(0),[propConfirmed,setPropConfirmed]=useState(false);
+ const [servoX,setServoX]=useState(180),[servoY,setServoY]=useState(120),[motor,setMotor]=useState(25),[autoMotor,setAutoMotor]=useState(0),[propConfirmed,setPropConfirmed]=useState(false);
  const [targetX,setTargetX]=useState(0),[targetY,setTargetY]=useState(0),[targetDirty,setTargetDirty]=useState(false);
  const [thrustModeWanted,setThrustModeWanted]=useState<'EXHAUST'|'INTAKE'>('EXHAUST'),[thrustDirty,setThrustDirty]=useState(false);
  const [leadEnabled,setLeadEnabled]=useState(false),[leadZero,setLeadZero]=useState(80),[leadPole,setLeadPole]=useState(40),[leadDirty,setLeadDirty]=useState(false);
@@ -136,7 +137,7 @@ export default function RealDevice({runs,api,replay,backendConnected,onActivityC
   snap?.operation==='mount-save'?'正在校验回正并保存，请保持竖直静止…':snap?.operation?.startsWith('mount-')?'正在采集，请保持静止…':snap?.mountError?snap.mountError:
   allTilted?'四个方向已采集，请回到竖直，静止后保存。':hasUpright?`已采集 ${mountCount}/4。下一方向 ${nextDirection?.[1]}。`:
   mountSaved?'当前 IMU 已保存安装方向。可沿标记的轴小幅试倾，核对 X/Y 读数。':'让箭体竖直，静止后采集。';
- const world=!!tele?.world?.valid,auto=!!tele?.control?.auto_enabled,armed=!!tele?.outputs?.esc_armed,arming=!!tele?.outputs?.esc_arming,servoOn=!!tele?.outputs?.servo_enabled&&!auto;
+  const world=!!tele?.world?.valid,auto=!!tele?.control?.auto_enabled,armed=!!tele?.outputs?.esc_armed,arming=!!tele?.outputs?.esc_arming,servoOn=!!tele?.outputs?.servo_enabled&&!auto&&tele?.outputs?.elevation_bus?.enabled!==false;
  const servoOutputOn=!!tele?.outputs?.servo_enabled,targetTilt=tele?.control?.tilt_target_deg,targetActive=tele?.control?.tilt_target_active===true;
  const chartTargetX=targetActive&&Number.isFinite(targetTilt?.[0])?targetTilt[0]:0;
  const chartTargetY=targetActive&&Number.isFinite(targetTilt?.[1])?targetTilt[1]:0;
@@ -153,9 +154,23 @@ export default function RealDevice({runs,api,replay,backendConnected,onActivityC
  const cg=tele?.outputs?.cg_servo,cgSupported=!!cg&&typeof cg.enabled==='boolean';
  const pitchOutputRange=tele?.outputs?.servo_output_range_deg?.[1];
  const canCg=!!(ready&&cgSupported&&!armed&&!arming&&!opBusy);
- useEffect(()=>{setServoX(v=>Math.max(azMin,Math.min(azMax,v)));setServoY(v=>Math.max(elMin,Math.min(elMax,v)));},[azMin,azMax,elMin,elMax]);
- const tilt=deviceTilt(world,tele?.world?.r_bw),servo=deviceServoAngles(tele?.outputs?.servo_deg,tele?.outputs?.servo_us);
- const frame=model?deviceFrame(model,tilt,servo):null;
+  const observedOutputs=(tele??live?.packet)?.outputs,elevationBus=tele?.outputs?.elevation_bus;
+  const hasElevationBus=!!elevationBus&&typeof elevationBus==='object';
+  const lx824=observedOutputs?(!!observedOutputs.elevation_bus||observedOutputs.servo_output_range_deg?.[1]===LX824_RANGE_DEG):true;
+  const pitchReversed=tele?.control?.servo_calibration?.elevation_reversed===true;
+  const logicalToLxPhysical=(logical:number)=>Math.max(0,Math.min(LX824_RANGE_DEG,LX824_CENTER_DEG+(pitchReversed?-1:1)*(logical-135)*LX824_RANGE_DEG/LX824_LOGICAL_RANGE_DEG));
+  const [manualElMin,manualElMax]=lx824?bounds(tele?.outputs?.elevation_manual_limits_deg,[0,LX824_RANGE_DEG]):[elMin,elMax];
+  const pitchControlMin=manualElMin,pitchControlMax=manualElMax,pitchCenterDeg=lx824?LX824_CENTER_DEG:135;
+  const mappedElMin=logicalToLxPhysical(elMin),mappedElMax=logicalToLxPhysical(elMax);
+  const elMinPhysical=lx824?Math.min(mappedElMin,mappedElMax):elMin,elMaxPhysical=lx824?Math.max(mappedElMin,mappedElMax):elMax;
+  useEffect(()=>{setServoX(v=>Math.max(azMin,Math.min(azMax,v)));},[azMin,azMax]);
+  useEffect(()=>{setServoY(pitchCenterDeg);},[lx824]);
+  useEffect(()=>{setServoY(v=>Math.max(pitchControlMin,Math.min(pitchControlMax,v)));},[pitchControlMin,pitchControlMax]);
+   const tilt=deviceTilt(world,tele?.world?.r_bw),servo=deviceServoAngles(tele?.outputs?.servo_deg,tele?.outputs?.servo_us);
+  const pitchCommandAngle=hasElevationBus&&Number.isFinite(elevationBus.angle_deg)?elevationBus.angle_deg:servo?(lx824?logicalToLxPhysical(servo[1]):servo[1]):null;
+  const pitchCommandPosition=hasElevationBus&&Number.isFinite(elevationBus.position)?Math.round(elevationBus.position):pitchCommandAngle!==null?Math.round(pitchCommandAngle*1000/LX824_RANGE_DEG):null;
+ const frameServo=servo?(lx824?[servo[0],pitchCommandAngle??logicalToLxPhysical(servo[1])] as [number,number]:servo):null;
+ const frame=model?deviceFrame(model,tilt,frameServo,lx824?LX824_CENTER_DEG:135):null;
  const transport=live?.transport==='usb'||snap?.mode==='serial'?'USB':'Wi-Fi';
  const linkStatus=snap?.connecting?'正在连接':!connected?'未连接':fresh?`${transport} 已连接`:live?'遥测超时':`等待 ${transport} 遥测`;
  const modelStatus=tilt?(servo?'实时倾斜与舵机指令':'实时倾斜 · 云台参考位'):servo?'舵机指令 · 箭体参考位':'参考姿态';
@@ -215,13 +230,14 @@ export default function RealDevice({runs,api,replay,backendConnected,onActivityC
     <div className="real-metrics">
      <div><span>飞控状态</span><b>{tele?.state??'—'}</b></div><div><span>故障 / 告警</span><b>{tele?(tele.fault||tele.warning||'无'):'—'}</b></div>
      <div><span>控制 IMU</span><b>{tele?.control?.source_id?'IMU'+tele.control.source_id:'—'}</b></div><div><span>电调 PWM 指令</span><b>{tele?`${format(tele.outputs?.esc_us,0)} µs`:'—'}</b></div>
-     <div className="real-metric-wide"><span>舵机方位 / 俯仰相对中位</span><b>{servo?`${format(servo[0],1)}° / ${format(servo[1]-135,1)}°`:'—'}</b></div>
+     <div className="real-metric-wide"><span>{lx824?'舵机方位 / 俯仰实体指令（非反馈）':'舵机方位 / 俯仰逻辑指令'}</span><b>{servo||pitchCommandAngle!==null?`${format(servo?.[0],1)}° / ${format(lx824?pitchCommandAngle:servo?.[1],1)}°`:'—'}</b></div>
     </div>
     <div className="real-capture"><p className="field-note">{recording?`正在采集 · ${recordId.current}`:'等待遥测'}</p>{recording?<button className="button secondary" onClick={stop}><Square size={14}/>结束采集</button>:<button className="button secondary" onClick={start} disabled={!fresh||busy}><Activity size={14}/>{busy?'准备采集…':'开始采集'}</button>}</div>
    </section>
   </div>
   <section className="panel real-overview"><div className="real-heading"><div><h2>设备遥测</h2><p>实线 · 当前倾角　虚线 · 目标倾角</p></div></div>
    <div className="real-metrics"><div><span>姿态估计 Roll / Pitch / Yaw</span><b>{fresh&&world?(tele?.world?.euler_deg||[]).map((n:number)=>format(n,1)+'°').join(' / '):'—'}</b></div><div><span>控制源加速度 · g</span><b>{fresh&&tele?.control_imu?.valid?(tele.control_imu.a||[]).map((n:number)=>format(n,2)).join(' / '):'—'}</b></div><div><span>控制源角速度 · °/s</span><b>{fresh&&tele?.control_imu?.valid?(tele.control_imu.g||[]).map((n:number)=>format(n,1)).join(' / '):'—'}</b></div><div><span>PID 输出受限</span><b>{fresh&&tele?.control?.pid?(tele.control.pid.limited?'是':'否'):'—'}</b></div></div>
+   {fresh&&<p className="field-note" role="status">{lx824?(hasElevationBus?`俯仰 LX-824 总线指令：${elevationBus.enabled?'允许发送':'停止发送'} · 实体 ${format(pitchCommandAngle,1)}°（位置 ${format(pitchCommandPosition,0)}/1000）· 移动时间 ${format(elevationBus.move_ms,0)} ms · 硬件范围 0–240°，中位 ${LX824_CENTER_DEG}°。`:`俯仰 LX-824 实体范围 0–240°，中位 ${LX824_CENTER_DEG}°：由逻辑角换算的指令 ${format(pitchCommandAngle,1)}°（位置 ${format(pitchCommandPosition,0)}/1000）。`):`旧固件兼容：俯仰逻辑指令 ${format(pitchCommandAngle,1)}°（未报告 LX-824 总线遥测）。`} 俯仰数值均为最近下发指令，不是舵机位置反馈。</p>}
    <div className="real-chart">{points.length?<ResponsiveContainer width="100%" height="100%"><LineChart data={points}><CartesianGrid stroke="#34434d" strokeDasharray="3 6"/><XAxis dataKey="time" type="number" domain={['dataMin','dataMax']} tickFormatter={v=>format(v,1)+'s'} tick={{fill:'#8396a4',fontSize:10}}/><YAxis tick={{fill:'#8396a4',fontSize:10}} unit="°"/><Tooltip contentStyle={{background:'#222b33',border:'1px solid #3c4853',borderRadius:8}}/><ReferenceLine y={chartTargetX} name="X 目标" stroke="var(--accent)" strokeDasharray="6 4" ifOverflow="extendDomain" label={{value:'X 目标',fill:'var(--accent)',fontSize:10,position:'insideTopLeft'}}/><ReferenceLine y={chartTargetY} name="Y 目标" stroke="var(--teal)" strokeDasharray="6 4" ifOverflow="extendDomain" label={{value:'Y 目标',fill:'var(--teal)',fontSize:10,position:'insideBottomLeft'}}/><Line name="X 实际倾角" dataKey="x" stroke="var(--accent)" dot={false} isAnimationActive={false}/><Line name="Y 实际倾角" dataKey="y" stroke="var(--teal)" dot={false} isAnimationActive={false}/></LineChart></ResponsiveContainer>:<div className="tuning-empty">等待飞控回传姿态倾角。</div>}</div>
   </section>
   <section className="panel real-source"><div className="real-heading"><div><h2>飞控源码</h2><p>{projectPath||'请在飞控 IDE 中选择工程目录'}</p></div><button className="button secondary compact" disabled={!projectPath||refreshing} onClick={onRefreshSource}>{refreshing?'正在刷新…':'刷新飞控源码'}</button></div><p className="field-note">源码版本 · {projectFirmware||'未识别'}</p></section>
@@ -274,11 +290,11 @@ export default function RealDevice({runs,api,replay,backendConnected,onActivityC
      <label className="check-field"><input id="tilt-throttle-enable" type="checkbox" checked={!!snap?.autoThrottleWanted} disabled={!(fresh&&attitude&&(snap?.autoThrottleWanted||(ready&&world&&!opBusy&&!outputActive&&!snap?.autoFanWanted&&tele?.control?.tilt_throttle)))} onChange={()=>invoke('自动推力许可已更新。','toggleTiltThrottle')}/> 目标误差联动自动推力</label>
      <p className="field-note">机体 X/Y 各限 ±20°，停止自动控制或切换模式后目标清零。</p>
     </div>
-   </div><div><h3>手动舵机</h3><div className="real-actions"><button className="button secondary compact" disabled={!(ready&&manual&&!servoOn&&!opBusy)} onClick={()=>{setServoX(180);setServoY(135);invoke('舵机已启用。','enableServos');}}>启用舵机</button><button className="button secondary compact" disabled={!(servoOn||snap?.operation==='servo')} onClick={()=>invoke('舵机已停止。','disableServos')}>停止舵机</button><button className="button secondary compact" disabled={!(manual&&ready&&servoOn)} onClick={()=>{setServoX(180);setServoY(135);invoke('已发送舵机回中指令。','centerServo');}}>机械回中</button></div>
+   </div><div><h3>手动舵机</h3><div className="real-actions"><button className="button secondary compact" disabled={!(ready&&manual&&!servoOn&&!opBusy)} onClick={()=>{setServoX(180);setServoY(pitchCenterDeg);invoke('舵机已启用。','enableServos');}}>启用舵机</button><button className="button secondary compact" disabled={!(servoOn||snap?.operation==='servo')} onClick={()=>invoke('舵机已停止。','disableServos')}>停止舵机</button><button className="button secondary compact" disabled={!(manual&&ready&&servoOn)} onClick={()=>{setServoX(180);setServoY(pitchCenterDeg);invoke(lx824?`已发送舵机回中指令（俯仰实体 ${LX824_CENTER_DEG}°）。`:'已发送舵机回中指令。','centerServo');}}>机械回中</button></div>
     <label>方位 {format(servoX,1)}°<input id="servo-x" type="range" min={azMin} max={azMax} step="0.1" value={servoX} disabled={!(manual&&ready&&servoOn)} onChange={e=>{setServoX(Number(e.target.value));engine.current?.queueServo();}}/></label>
-    <p className="field-note">方位刻度 180°～360° · {fresh?`设备回传有效范围 ${format(azimuthBounds[0],1)}°～${format(azimuthBounds[1],1)}°。`:'连接设备后读取有效范围。'}{fresh&&azimuthBounds[0]<179.9?'设备仍报告旧范围，需要编译并刷写 2.5.13 才能使自动控制采用半圈范围。':''}</p>
-    <label>俯仰逻辑角 {format(servoY,1)}° · 相对中位 {format(servoY-135,1)}°<input id="servo-y" type="range" min={elMin} max={elMax} step="0.1" value={servoY} disabled={!(manual&&ready&&servoOn)} onChange={e=>{setServoY(Number(e.target.value));engine.current?.queueServo();}}/></label>
-    <details className="context-help"><summary>俯仰刻度与机械端点</summary><p className="field-note">2.5.18 根据实物非对称连杆修正俯仰输出：负方向保持 1.5 倍，正方向移动脉宽再乘 1.5、等效为 2.25 倍，并把旧保存正端迁移到可用的约 1443 µs；滑块仍沿用旧协议逻辑刻度，界面显示“相对中位”作为实际纠偏角，绝对机械端点仍由设备限幅。{fresh?(Number.isFinite(pitchOutputRange)?`设备声明的实体俯仰范围：${format(pitchOutputRange,0)}°。`:'当前设备未声明实体俯仰范围，请确认已刷写 2.5.18。'):'连接 2.5.18 设备后会显示实体俯仰范围。'}</p></details>
+    <p className="field-note">方位刻度 180°～360° · {fresh?`设备回传有效范围 ${format(azimuthBounds[0],1)}°～${format(azimuthBounds[1],1)}°。`:'连接设备后读取有效范围。'}{fresh&&azimuthBounds[0]<179.9?'设备仍报告旧范围，需要编译并刷写 2.5.13 才能使自动控制采用半圈范围。':''}{lx824?` · 俯仰 LX-824 能力 0–240°、中位 ${LX824_CENTER_DEG}°；手动机械限位 ${format(manualElMin,1)}°～${format(manualElMax,1)}°；自动控制有效范围 ${format(elMinPhysical,1)}°～${format(elMaxPhysical,1)}°（逻辑 ${format(elMin,1)}°～${format(elMax,1)}°）。`:''}</p>
+    <label>{lx824?`俯仰实体指令 ${format(servoY,1)}°（0–240°，中位 ${LX824_CENTER_DEG}°） · 相对中位 ${format(servoY-LX824_CENTER_DEG,1)}°`:`俯仰逻辑角 ${format(servoY,1)}° · 相对中位 ${format(servoY-135,1)}°`}<input id="servo-y" type="range" min={pitchControlMin} max={pitchControlMax} step="0.1" value={servoY} disabled={!(manual&&ready&&servoOn)} onChange={e=>{setServoY(Number(e.target.value));engine.current?.queueServo();}}/></label>
+    <details className="context-help"><summary>俯仰刻度与机械端点</summary>{lx824?<p className="field-note">当前俯仰执行器为 LX-824 单线半双工总线舵机，GPIO5 只发送指令、不读取位置回传。手动滑块使用实体 0–240°（中位 120°，位置 0–1000，等效 500–2500 µs），范围为设备报告的机械限位 {format(manualElMin,1)}°～{format(manualElMax,1)}°；自动控制和 PID 仍用逻辑 0–270°（中位 135°，对应实体 120°），受安全范围 {format(elMinPhysical,1)}°～{format(elMaxPhysical,1)}°限制。界面显示最近指令，不能视为舵机编码器反馈。</p>:<p className="field-note">旧固件兼容：滑块沿用逻辑 0–270°（中位 135°）刻度且不再次放大。2.5.18 的非对称连杆修正由飞控输出层执行，绝对机械端点仍由设备限幅。{fresh?(Number.isFinite(pitchOutputRange)?`设备声明的实体俯仰范围：${format(pitchOutputRange,0)}°。`:'当前设备未声明实体俯仰范围。'):'连接设备后读取实体俯仰范围。'}</p>}</details>
    </div><div><h3>手动电机</h3><label><input id="prop-confirm" type="checkbox" checked={propConfirmed} onChange={e=>setPropConfirmed(e.target.checked)}/> 已拆除桨叶，可进行电机测试</label><label>速度指令 {motor}%<input id="motor-speed" type="range" min="0" max="100" value={motor} disabled={!(manual&&ready&&armed)} onChange={e=>{setMotor(Number(e.target.value));engine.current?.queueMotor();}}/></label>
     <div className="real-actions"><button className="button primary compact" disabled={!(ready&&manual&&propConfirmed&&!armed&&!arming&&!opBusy)} onClick={()=>invoke('电机已按当前速度启动。','startMotor')}>启动电机</button><button className="button secondary compact" disabled={!(armed||arming||tele?.outputs?.esc_signal_enabled||snap?.operation==='motor')} onClick={()=>invoke('电机已停止。','stopMotor')}>停止电机</button></div>
    </div><div><h3>姿态模式风扇</h3><label><input id="auto-motor-enable" type="checkbox" checked={!!snap?.autoFanWanted} disabled={!!snap?.autoThrottleWanted||!!tele?.control?.tilt_throttle?.enabled||!(fresh&&attitude&&((ready&&world&&!opBusy)||snap?.autoFanWanted))} onChange={()=>invoke('风扇许可已更新。','toggleAutoMotor')}/> 允许独立手动调速</label>

@@ -117,6 +117,12 @@ def real_observation(packet):
     calibration = control.get('servo_calibration') if isinstance(control.get('servo_calibration'), dict) else {}
     travel = control.get('servo_travel') if isinstance(control.get('servo_travel'), dict) else {}
     effective = travel.get('effective_us') if isinstance(travel.get('effective_us'), list) else []
+    output_ranges = outputs.get('servo_output_range_deg')
+    lx824_pitch = (
+        isinstance(output_ranges, list)
+        and len(output_ranges) == 2
+        and output_ranges[1] == 240
+    )
     centers = []
     for axis in range(2):
         row = effective[axis] if axis < len(effective) and isinstance(effective[axis], list) else []
@@ -124,7 +130,8 @@ def real_observation(packet):
         if center is None:
             angle = _number(calibration.get('azimuth_deg' if axis == 0 else 'elevation_deg'))
             if angle is not None:
-                center = float(round(500.0 + angle * 2000.0 / (360.0 if axis == 0 else 270.0)))
+                span = 360.0 if axis == 0 else (240.0 if lx824_pitch else 270.0)
+                center = float(round(500.0 + angle * 2000.0 / span))
         if center is None:
             return None, '飞控遥测未提供舵机中位标定'
         centers.append(center)

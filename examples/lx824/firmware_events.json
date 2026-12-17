@@ -1,0 +1,172 @@
+[
+  {
+    "at_us": 201000,
+    "command": "hello",
+    "reply": {
+      "v": 10,
+      "type": "ack",
+      "seq": 1,
+      "request_seq": 1,
+      "session": "studio-sil-session",
+      "boot": "8ea19a5adb52d921",
+      "ok": true,
+      "reason": "HELLO",
+      "epoch": 1,
+      "config_rev": 0,
+      "firmware": "tvc-gimbal-2.5.27"
+    }
+  },
+  {
+    "at_us": 3302000,
+    "command": "mount_config",
+    "reply": {
+      "v": 10,
+      "type": "ack",
+      "seq": 39,
+      "request_seq": 8,
+      "session": "studio-sil-session",
+      "boot": "8ea19a5adb52d921",
+      "ok": true,
+      "reason": "MOUNT_REFERENCE_SAVED",
+      "epoch": 2,
+      "config_rev": 1,
+      "firmware": "tvc-gimbal-2.5.27"
+    }
+  },
+  {
+    "at_us": 3303000,
+    "command": "calibrate",
+    "reply": {
+      "v": 10,
+      "type": "ack",
+      "seq": 40,
+      "request_seq": 9,
+      "session": "studio-sil-session",
+      "boot": "8ea19a5adb52d921",
+      "ok": true,
+      "reason": "CALIBRATING",
+      "epoch": 3,
+      "config_rev": 1,
+      "firmware": "tvc-gimbal-2.5.27"
+    }
+  },
+  {
+    "at_us": 6404000,
+    "command": "pid_config",
+    "reply": {
+      "v": 10,
+      "type": "ack",
+      "seq": 78,
+      "request_seq": 16,
+      "session": "studio-sil-session",
+      "boot": "8ea19a5adb52d921",
+      "ok": true,
+      "reason": "PID_CONFIGURED",
+      "epoch": 4,
+      "config_rev": 1,
+      "firmware": "tvc-gimbal-2.5.27"
+    }
+  },
+  {
+    "at_us": 6405000,
+    "command": "compensation_config",
+    "reply": {
+      "v": 10,
+      "type": "ack",
+      "seq": 79,
+      "request_seq": 17,
+      "session": "studio-sil-session",
+      "boot": "8ea19a5adb52d921",
+      "ok": true,
+      "reason": "COMPENSATION_CONFIGURED",
+      "epoch": 5,
+      "config_rev": 1,
+      "firmware": "tvc-gimbal-2.5.27"
+    }
+  },
+  {
+    "at_us": 7706000,
+    "command": "tilt_throttle_config",
+    "reply": {
+      "v": 10,
+      "type": "ack",
+      "seq": 96,
+      "request_seq": 21,
+      "session": "studio-sil-session",
+      "boot": "8ea19a5adb52d921",
+      "ok": true,
+      "reason": "THROTTLE_CONFIGURED",
+      "epoch": 6,
+      "config_rev": 1,
+      "firmware": "tvc-gimbal-2.5.27"
+    }
+  },
+  {
+    "at_us": 7707000,
+    "command": "auto_motor_enable",
+    "reply": {
+      "v": 10,
+      "type": "ack",
+      "seq": 97,
+      "request_seq": 22,
+      "session": "studio-sil-session",
+      "boot": "8ea19a5adb52d921",
+      "ok": true,
+      "reason": "AUTO_MOTOR_ENABLED",
+      "epoch": 7,
+      "config_rev": 1,
+      "firmware": "tvc-gimbal-2.5.27"
+    }
+  },
+  {
+    "at_us": 7708000,
+    "command": "esc_config",
+    "reply": {
+      "v": 10,
+      "type": "ack",
+      "seq": 98,
+      "request_seq": 23,
+      "session": "studio-sil-session",
+      "boot": "8ea19a5adb52d921",
+      "ok": true,
+      "reason": "ESC_CONFIGURED",
+      "epoch": 8,
+      "config_rev": 2,
+      "firmware": "tvc-gimbal-2.5.27"
+    }
+  },
+  {
+    "at_us": 7709000,
+    "command": "esc_arm",
+    "reply": {
+      "v": 10,
+      "type": "ack",
+      "seq": 99,
+      "request_seq": 24,
+      "session": "studio-sil-session",
+      "boot": "8ea19a5adb52d921",
+      "ok": true,
+      "reason": "ARMING",
+      "epoch": 9,
+      "config_rev": 2,
+      "firmware": "tvc-gimbal-2.5.27"
+    }
+  },
+  {
+    "at_us": 10711000,
+    "command": "auto_enable",
+    "reply": {
+      "v": 10,
+      "type": "ack",
+      "seq": 136,
+      "request_seq": 31,
+      "session": "studio-sil-session",
+      "boot": "8ea19a5adb52d921",
+      "ok": true,
+      "reason": "AUTO_ENABLED",
+      "epoch": 10,
+      "config_rev": 2,
+      "firmware": "tvc-gimbal-2.5.27"
+    }
+  }
+]

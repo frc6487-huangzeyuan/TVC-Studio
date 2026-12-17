@@ -1,5 +1,4 @@
 #include "../ServoCalibration.h"
-#include "../StartupPreposition.h"
 #include "../ThrustTorqueControl.h"
 #include <cassert>
 #include <cstdio>
@@ -22,25 +21,26 @@ static void checkBounds(const GimbalTravel &travel,const int goal[2]){
 }
 
 int main(){
-  const int centers[2]={1500,1800};
-  ServoCalibration servo{1800,176,1,1};
+  const int centers[2]={1500,LX824_OUTPUT_CENTER_US};
+  ServoCalibration servo{1800,120,1,1};
   servo.travel[0]={900,1500,2000};
-  servo.travel[1]={1590,1800,1810};
+  servo.travel[1]={1400,1500,1600};
   const auto travel=servo.commandTravel(centers);
-  assert(travel.calibrated&&travel.low[0]==1000&&travel.high[0]==2100);
-  assert(travel.low[1]==1493&&travel.high[1]==1593);
+  assert(travel.calibrated&&travel.low[0]==AZIMUTH_COMMAND_MIN_US&&travel.high[0]==2100);
+  assert(travel.low[1]==1400&&travel.high[1]==1600);
   for(int axis=0;axis<2;++axis){
     const auto applied=servo.outputRange(axis,centers[axis]);
     for(int input=0;input<=3000;++input){
-      const int pulse=servo.outputUs(axis,input,centers[axis]);
+      const int commanded=travel.clamp(axis,input);
+      const int pulse=servo.outputUs(axis,commanded,centers[axis]);
       assert(pulse>=applied.min&&pulse<=applied.max);
-      if(axis==0)assert(pulse==centers[axis]-(travel.clamp(axis,input)-1500));
+      if(axis==0)assert(pulse==centers[axis]-(commanded-1500));
     }
   }
-  const int pitchCenter=GimbalPid::angleToUs(175,1);
-  const ServoCalibration fullPitch{1800,175,0,1};
-  assert(fullPitch.outputUs(1,GimbalPid::angleToUs(125,1),pitchCenter)==pitchCenter+111);
-  assert(fullPitch.outputUs(1,GimbalPid::angleToUs(145,1),pitchCenter)==pitchCenter-167);
+  const int pitchCenter=LX824_OUTPUT_CENTER_US;
+  const ServoCalibration fullPitch{1800,120,0,1};
+  assert(fullPitch.outputUs(1,GimbalPid::angleToUs(125,1),pitchCenter)==1574);
+  assert(fullPitch.outputUs(1,GimbalPid::angleToUs(145,1),pitchCenter)==1426);
 
   const auto mirror=GimbalPid::selectTravel(std::cos(-170*RAD)*8,std::sin(-170*RAD)*8,
                                            140,180,90,260,-10,3);
@@ -60,13 +60,6 @@ int main(){
   for(int k=0;k<3;++k)upright.m[k][k]=1;
   const float gyro[3]={};
   int sent[2]={1500,1500},goal[2];
-  assert(torque.prepare(g,0,0,sent,goal));
-  checkBounds(g.travel,goal);
-  assert(std::abs(GimbalPid::usToAngle(goal[0],0)-190)<.2f&&goal[1]<1500);
-  StartupPreposition start;
-  assert(start.begin(g,8,0,sent));
-  const int preposition[2]={start.goal(0),start.goal(1)};
-  checkBounds(g.travel,preposition);
   for(uint64_t t=10000;t<=500000;t+=10000){
     assert(torque.update(g,t,upright,gyro,sent,goal));
     checkBounds(g.travel,goal);
@@ -101,6 +94,6 @@ int main(){
     sent[0]=goal[0];sent[1]=goal[1];
   }
   assert(rewind&&resumed&&homeTicks>=15);
-  std::puts("PASS direct calibration scale, reversed endpoints, mirrored route, constrained projection, preposition and home rewind");
+  std::puts("PASS direct calibration scale, LX-824 reversed endpoints, mirrored route, constrained projection and home rewind");
 }
 

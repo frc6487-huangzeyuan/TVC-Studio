@@ -49,7 +49,12 @@ fn studio_request(method: &str, path: &str) -> std::io::Result<String> {
 fn studio_root() -> PathBuf {
     std::env::var_os("TVC_STUDIO_ROOT")
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(r"D:\Code\TVC-Studio-legacy"))
+        .or_else(|| {
+            let exe = std::env::current_exe().ok()?;
+            let root = exe.parent()?;
+            root.join("app/server.py").is_file().then(|| root.to_owned())
+        })
+        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../.."))
 }
 
 fn studio_url() -> String {
@@ -81,6 +86,7 @@ fn start_backend() -> Result<Child, String> {
         return Err(format!("找不到打包 Python：{}", python.display()));
     }
 
+    std::fs::create_dir_all(root.join("reports")).map_err(|e| e.to_string())?;
     let log_path = root.join("reports/tauri-studio.log");
     let stdout = File::create(&log_path)
         .map_err(|error| format!("无法创建启动日志 {}：{error}", log_path.display()))?;

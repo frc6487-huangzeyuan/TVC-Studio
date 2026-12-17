@@ -26,7 +26,7 @@ namespace sil {
  void WINAPI taskEntry(void*p){auto*t=static_cast<Task*>(p);try{t->fn(t->arg);}catch(const std::exception&e){error=e.what();}catch(...){error="SIL task exception";}t->wake=UINT64_MAX;SwitchToFiber(root);}
  void runUntil(uint64_t until){for(int guard=0;;++guard){if(guard>100000)throw std::runtime_error("SIL task did not yield");Task*next=nullptr;for(auto&t:tasks)if(t->wake<=until&&(!next||t->wake<next->wake||(t->wake==next->wake&&t->priority>next->priority)))next=t.get();if(!next)break;now=std::max(now,next->wake);current=next;SwitchToFiber(next->fiber);current=nullptr;if(!error.empty())throw std::runtime_error(error);}now=until;}
 }
-HardwareSerial Serial;
+HardwareSerial Serial,Serial2;
 TwoWire Wire;
 std::map<std::string,std::vector<uint8_t>> silPreferences;
 uint32_t millis(){return uint32_t(sil::now/1000);}
@@ -82,12 +82,23 @@ SIL_API void sil_imu(int source,const double* a,const double* g,int available,in
 }
 SIL_API void sil_receive(const char*line){for(const char*p=line;*p;++p)Serial.input.push_back(*p);}
 SIL_API const char* sil_drain(){static std::string result;result.swap(Serial.output);Serial.output.clear();return result.c_str();}
+SIL_API const char* sil_drain_serial2(){static std::string result;result.clear();static const char hex[]="0123456789abcdef";for(unsigned char byte:Serial2.output){result.push_back(hex[byte>>4]);result.push_back(hex[byte&15]);}Serial2.output.clear();return result.c_str();}
 SIL_API const char* sil_nvs(){static std::string result;JsonDocument doc;for(const auto&p:silPreferences){auto a=doc[p.first].to<JsonArray>();for(uint8_t b:p.second)a.add(b);}result.clear();serializeJson(doc,result);return result.c_str();}
 SIL_API const char* sil_observe(){static std::string result;JsonDocument d;
  d["time_us"]=sil::now;d["fault"]=fault;d["world_ready"]=worldReady;d["calibrating"]=calibrating;d["epoch"]=epoch;d["boot"]=bootId;d["config_rev"]=configRevision;
  d["tilt_throttle_enabled"]=tiltThrottleEnabled;d["tilt_throttle_rate_dps"]=tiltThrottle.rate;d["tilt_throttle_target_pct"]=tiltThrottle.requested;d["tilt_throttle_output_pct"]=tiltThrottle.percent;
  d["control_source"]=controlSource;d["calibrated"]=calibrated;d["servo_enabled"]=servoEnabled;d["esc_armed"]=escArmed;d["esc_arming"]=escArming;d["auto_enabled"]=autoEnabled;d["heartbeat_warning"]=heartbeatWarning;d["control_owner"]=controlOwner;d["bad_frames"]=badFrames;
  d["samples1"]=primaryImu.count;d["samples2"]=imu2Monitor.samples;d["sample_age_us"]=sil::now-imu.t;
+ auto serial2=d["serial2"].to<JsonObject>();
+ serial2["begun"]=Serial2.begun;serial2["baud"]=Serial2.baud;serial2["config"]=Serial2.config;
+ serial2["rx"]=Serial2.rxPin;serial2["tx"]=Serial2.txPin;serial2["write_calls"]=Serial2.writeCalls;
+#if __has_include("LX824.h")
+ auto bus=d["elevation_bus"].to<JsonObject>();
+ bus["initialized"]=elevationBus.initialized;bus["enabled"]=servoEnabled&&elevationBusOutputEnabled();
+ bus["moving"]=elevationBus.moving;bus["angle_deg"]=elevationBusAngleDeg();
+ bus["position"]=elevationBusPosition();bus["move_ms"]=elevationBusMoveMs();
+ bus["equivalent_us"]=elevationBusOutputUs();
+#endif
  auto pwm=d["pwm_us"].to<JsonArray>();for(int ch=0;ch<3;++ch)pwm.add(sil::attached[ch]?double(sil::duty[ch])*1e6/(double(1u<<sil::bits[ch])*sil::hz[ch]):0.);
  // pwm_us 是 LEDC 量化后的实物输出；下面保留固件交给舵机层的逻辑舵角。
  auto command=d["servo_command_us"].to<JsonArray>();

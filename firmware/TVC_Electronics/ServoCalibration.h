@@ -1,15 +1,19 @@
 #pragma once
 #include <cstdint>
+#include "LX824.h"
 #include "ServoLimits.h"
 
-// 所有位置均为舵机线上输出的脉宽（µs）。
+// 方位航迹仍以 500～2500us 输出；LX-824 俯仰也以同一等效刻度记录机械端点。
+// 对俯仰轴，500～2500us 线性对应物理 0～240°，1500us 对应实体中位 120°。
 struct ServoTravelRange {
   uint16_t min=0, zero=0, max=0;
 
-  static int lower(int axis) { return axis==0?500:ELEVATION_PHYSICAL_MIN_US; }
-  static int upper(int axis) { return axis==0?2500:ELEVATION_PHYSICAL_MAX_US; }
+  static int lower(int axis) { (void)axis; return LX824_OUTPUT_MIN_US; }
+  static int upper(int axis) { (void)axis; return LX824_OUTPUT_MAX_US; }
   bool valid(int axis) const {
-    return min>=lower(axis) && min<zero && zero<max && max<=upper(axis);
+    if(min<lower(axis) || max>upper(axis) || !(min<zero && zero<max)) return false;
+    // LX-824 中位由机体结构固定为120°，不允许通过扫程保存其他零位。
+    return axis!=1 || zero==LX824_OUTPUT_CENTER_US;
   }
   bool empty() const { return min==0 && zero==0 && max==0; }
 };
@@ -57,31 +61,62 @@ struct ServoTravelSweep {
   }
 };
 
+struct ManualAngleRange {
+  float low, high;
+};
+
 struct ServoCalibration {
   uint16_t azimuthTenths, elevationDeg;
   uint16_t azimuthReversed, elevationReversed;
   ServoTravelRange travel[2]{};
 
-  bool valid() const {
-    return azimuthTenths<=3600 && elevationDeg>=140 && elevationDeg<=210 &&
-           azimuthReversed<=1 && elevationReversed<=1 &&
-           (travel[0].empty()||travel[0].valid(0)) && (travel[1].empty()||travel[1].valid(1));
+  // 从旧180° PWM标定只复制方位，LX-824俯仰恢复指定默认中位/方向和空端点。
+  static ServoCalibration migrateLegacyAzimuth(const ServoCalibration &legacy,
+                                                uint16_t defaultAzimuthTenths,
+                                                bool defaultElevationReversed) {
+    ServoCalibration result{};
+    result.azimuthTenths=legacy.azimuthTenths?legacy.azimuthTenths:defaultAzimuthTenths;
+    result.elevationDeg=uint16_t(LX824_CENTER_DEG);
+    result.azimuthReversed=legacy.azimuthReversed;
+    result.elevationReversed=defaultElevationReversed?1:0;
+    if(legacy.travel[0].valid(0))result.travel[0]=legacy.travel[0];
+    return result;
   }
 
-  // 普通输出的物理 PWM 范围为实测端点与硬限位的交集。
+  bool valid() const {
+    return azimuthTenths<=3600 &&
+           elevationDeg==uint16_t(LX824_CENTER_DEG) &&
+           azimuthReversed<=1 && elevationReversed<=1 &&
+           (travel[0].empty()||travel[0].valid(0)) &&
+           (travel[1].empty()||travel[1].valid(1));
+  }
+
+  // 自动控制物理范围：方位读取全部标定，俯仰与逻辑 ±25° 安全窗口取交集。
   ServoTravelRange outputRange(int channel,int centerUs) const {
-    int physicalLow=servoLowerUs(channel),physicalHigh=servoUpperUs(channel);
     if(channel==1) {
-      const int minUs=centerUs-ELEVATION_POSITIVE_OUTPUT_DEFLECTION_US;
-      const int maxUs=centerUs+ELEVATION_NEGATIVE_OUTPUT_DEFLECTION_US;
-      physicalLow=minUs<ELEVATION_PHYSICAL_MIN_US?ELEVATION_PHYSICAL_MIN_US:minUs;
-      physicalHigh=maxUs>ELEVATION_PHYSICAL_MAX_US?ELEVATION_PHYSICAL_MAX_US:maxUs;
+      int low=ELEVATION_MIN_US, high=ELEVATION_MAX_US;
+      if(travel[1].zero) {
+        if(travel[1].min>low)low=travel[1].min;
+        if(travel[1].max<high)high=travel[1].max;
+      }
+      return {uint16_t(low),uint16_t(LX824_OUTPUT_CENTER_US),uint16_t(high)};
     }
-    if(travel[channel].zero){
-      if(travel[channel].min>physicalLow)physicalLow=travel[channel].min;
-      if(travel[channel].max<physicalHigh)physicalHigh=travel[channel].max;
+    int low=servoLowerUs(channel),high=servoUpperUs(channel);
+    if(travel[channel].zero) {
+      if(travel[channel].min>low)low=travel[channel].min;
+      if(travel[channel].max<high)high=travel[channel].max;
     }
-    return {uint16_t(physicalLow),uint16_t(centerUs),uint16_t(physicalHigh)};
+    return {uint16_t(low),uint16_t(centerUs),uint16_t(high)};
+  }
+
+  // 手动物理角沿用同一 NVS 机械端点；尚未标定时允许完整的 0～240°。
+  ManualAngleRange manualPhysicalRangeDeg() const {
+    int low=LX824_OUTPUT_MIN_US,high=LX824_OUTPUT_MAX_US;
+    if(travel[1].zero) {
+      if(travel[1].min>low)low=travel[1].min;
+      if(travel[1].max<high)high=travel[1].max;
+    }
+    return {Lx824Protocol::outputPulseToAngle(low),Lx824Protocol::outputPulseToAngle(high)};
   }
 
   int direction(int channel) const {
@@ -89,55 +124,51 @@ struct ServoCalibration {
   }
 
   bool elevationHasBothDirections() const {
-    if(travel[1].valid(1))return true;
-    // 140°、210° 对应绝对物理端点，不能作为新的双向机械中位。
-    return elevationDeg>140 && elevationDeg<210;
+    return elevationDeg==uint16_t(LX824_CENTER_DEG);
   }
 
   GimbalTravel commandTravel(const int centerUs[2]) const {
     GimbalTravel result;
-    for(int axis=0;axis<2;++axis) {
-      if(axis==0 && !travel[axis].valid(axis))continue;
-      const auto range=outputRange(axis,centerUs[axis]);
-      const int sense=direction(axis);
-      const int lowOffset=(sense>0?range.min:range.max)-centerUs[axis];
-      const int highOffset=(sense>0?range.max:range.min)-centerUs[axis];
-      result.low[axis]=1500+(axis==1?pitchLogicalOffset(sense*lowOffset):sense*lowOffset);
-      result.high[axis]=1500+(axis==1?pitchLogicalOffset(sense*highOffset):sense*highOffset);
-      result.calibrated |= travel[axis].valid(axis) ||
-          result.low[axis]!=servoLowerUs(axis) || result.high[axis]!=servoUpperUs(axis);
+    // 方位保持原映射与半圈限制。
+    if(travel[0].valid(0)) {
+      const auto range=outputRange(0,centerUs[0]);
+      const int sense=direction(0);
+      const int lowOffset=(sense>0?range.min:range.max)-centerUs[0];
+      const int highOffset=(sense>0?range.max:range.min)-centerUs[0];
+      result.low[0]=1500+sense*lowOffset;
+      result.high[0]=1500+sense*highOffset;
     }
-    // 先计算原标定可达范围，再与用户指定的半圈取交集。
-    // 标定端点及 outputUs 的物理换算保持原样，窄行程不会被拉伸。
     if(result.low[0]<AZIMUTH_COMMAND_MIN_US)result.low[0]=AZIMUTH_COMMAND_MIN_US;
     if(result.high[0]>AZIMUTH_COMMAND_MAX_US)result.high[0]=AZIMUTH_COMMAND_MAX_US;
-    result.calibrated=true; // 未保存三点时也必须走受限等效解分配。
+
+    // 俯仰把自动物理范围镜像回逻辑指令坐标。
+    const auto range=outputRange(1,LX824_OUTPUT_CENTER_US);
+    const int sense=direction(1);
+    result.low[1]=sense>0?range.min:LX824_OUTPUT_CENTER_US-(range.max-LX824_OUTPUT_CENTER_US);
+    result.high[1]=sense>0?range.max:LX824_OUTPUT_CENTER_US-(range.min-LX824_OUTPUT_CENTER_US);
+    result.calibrated=true;
     return result;
   }
 
-  // 俯仰和实测轴使用同一脉宽比例；物理端点直接约束控制器有效行程。
+  // 返回等效输出脉宽；俯仰由该等效刻度在 MotorControl 中换算为 LX-824 实体角度。
   int outputUs(int channel,int commandUs,int centerUs) const {
-    const auto range=outputRange(channel,centerUs);
-    const int low=servoLowerUs(channel),high=servoUpperUs(channel);
-    const int sense=direction(channel);
-    if(channel==1 || travel[channel].valid(channel)) {
-      const int logicalOffset=commandUs-1500;
-      const int offset=channel==1?pitchOutputOffset(logicalOffset):logicalOffset;
-      const int physical=centerUs+sense*offset;
+    if(channel==1) {
+      const auto range=outputRange(1,LX824_OUTPUT_CENTER_US);
+      const int offset=direction(1)*(limitServoUs(1,commandUs)-LX824_OUTPUT_CENTER_US);
+      const int physical=LX824_OUTPUT_CENTER_US+offset;
       return physical<range.min?range.min:physical>range.max?range.max:physical;
     }
-    const int offset=sense*(limitServoUs(channel,commandUs)-1500);
+    const auto range=outputRange(0,centerUs);
+    const int low=servoLowerUs(0),high=servoUpperUs(0);
+    const int sense=direction(0);
+    if(travel[0].valid(0)) {
+      const int physical=centerUs+sense*(limitServoUs(0,commandUs)-1500);
+      return physical<range.min?range.min:physical>range.max?range.max:physical;
+    }
+    const int offset=sense*(limitServoUs(0,commandUs)-1500);
     const int inputSpan=offset<0?1500-low:high-1500;
     const int outputSpan=offset<0?centerUs-range.min:range.max-centerUs;
     const int magnitude=((offset<0?-offset:offset)*outputSpan+inputSpan/2)/inputSpan;
     return centerUs+(offset<0?-magnitude:magnitude);
-  }
-
- private:
-  static int pitchOutputOffset(int logicalOffset) {
-    return logicalOffset>=0?(logicalOffset*9+2)/4:-((-logicalOffset*3+1)/2);
-  }
-  static int pitchLogicalOffset(int outputOffset) {
-    return outputOffset>=0?(outputOffset*4+4)/9:-((-outputOffset*2+1)/3);
   }
 };

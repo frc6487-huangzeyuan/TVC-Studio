@@ -66,6 +66,9 @@ function isTelemetry(p){
   const o=p.outputs;
   if(!o||typeof o.servo_enabled!=='boolean'||!Array.isArray(o.servo_us)||o.servo_us.length!==2||!o.servo_us.every(Number.isFinite)||typeof o.esc_armed!=='boolean'||typeof o.esc_arming!=='boolean'||typeof o.esc_configured!=='boolean'||typeof o.esc_signal_enabled!=='boolean'||!Number.isFinite(o.esc_us))return false;
   if(o.servo_range_deg?.[0]!==360||o.servo_range_deg?.[1]!==270)return false;
+  if(o.servo_output_range_deg!==undefined&&(!Array.isArray(o.servo_output_range_deg)||o.servo_output_range_deg.length!==2||o.servo_output_range_deg[0]!==360||![180,240].includes(o.servo_output_range_deg[1])))return false;
+  if(o.elevation_bus!==undefined){const b=o.elevation_bus;if(!b||typeof b.enabled!=='boolean'||!Number.isFinite(b.angle_deg)||b.angle_deg<-.001||b.angle_deg>240.001||!Number.isFinite(b.position)||b.position<-.001||b.position>1000.001||!Number.isFinite(b.move_ms)||b.move_ms<0||b.move_ms>30000)return false;}
+  if(o.elevation_manual_limits_deg!==undefined&&(!Array.isArray(o.elevation_manual_limits_deg)||o.elevation_manual_limits_deg.length!==2||!o.elevation_manual_limits_deg.every(v=>Number.isFinite(v)&&v>=0&&v<=240)||o.elevation_manual_limits_deg[0]>o.elevation_manual_limits_deg[1]))return false;
   if(o.esc_configured&&(!Number.isInteger(o.esc_stop_us)||o.esc_stop_us<900||o.esc_stop_us>2100||!Number.isInteger(o.esc_min_us)||o.esc_min_us<900||o.esc_min_us>=o.esc_stop_us||!Number.isInteger(o.esc_max_us)||o.esc_max_us<=o.esc_stop_us||o.esc_max_us>2100))return false;
   if((o.esc_armed||o.esc_arming)&&(!o.esc_configured||!o.esc_signal_enabled))return false;
   const tt=p.control.tilt_throttle;
@@ -275,7 +278,10 @@ function createAttitudePreview({get,settings,changed=()=>{}}){
     get('preview-status').className='badge '+(sim?'simulation-badge':valid?'live':'');
     output('preview-scope',sim?'当前图形来自本地模拟输入；真实硬件控制保持独立。':'箭体使用设备姿态；TVC 使用 PWM 角度指令，没有舵机位置反馈。');
     output('preview-model-note',sim?(manual?'手动几何预览 · 不模拟机械响应':'静态 P 指向试算 · 不含 I/D、运动限速、气动力或下降轨迹'):'指令几何预览 · 不表示实物已到位');
-    output('preview-azimuth',valid?`${fmt(az)}°`:'—°');output('preview-elevation',valid?`${fmt(el)}°（偏转 ${fmt(el-135)}°）`:'—°');
+    const pitchOutputs=packet?.outputs,lxPitch=!sim&&(pitchOutputs?.elevation_bus!==undefined||pitchOutputs?.servo_output_range_deg?.[1]===240);
+    const busAngle=pitchOutputs?.elevation_bus?.angle_deg,reversed=packet?.control?.servo_calibration?.elevation_reversed===true;
+    const physicalAngle=Number.isFinite(busAngle)?busAngle:Math.max(0,Math.min(240,120+(reversed?-1:1)*(el-135)*240/270));
+    output('preview-azimuth',valid?`${fmt(az)}°`:'—°');output('preview-elevation',valid?(lxPitch?`${fmt(physicalAngle)}° 实体（逻辑 ${fmt(el)}°）`:`${fmt(el)}°（偏转 ${fmt(el-135)}°）`):'—°');
     const dir=gimbalDirection(az,el,cfg.azimuth_zero_deg);
     output('preview-direction',valid?vector(dir):'— / — / —');
     output('preview-tilt',valid?`${fmt(Math.acos(clamp(r[8],-1,1))/RAD)}°`:'—°');
@@ -317,6 +323,23 @@ const attitudePreview=createAttitudePreview({get:$,settings:()=>settingsFromPack
 Object.assign(S,{trend:[],trendBoot:'',trendReference:0,pidDirty:false,autoThrottleWanted:false,faultSnapshot:null,warningShown:''});
 const angleToUs=servoAngleToUs;
 const usToAngle=(us,channel)=>servoUsToAngle(us,channel).toFixed(1);
+const LX824_RANGE_DEG=240,LX824_CENTER_DEG=120,LX824_LOGICAL_RANGE_DEG=270;
+let pitchSliderMode='';
+function servoOutputPitchRange(outputs){const value=outputs?.servo_output_range_deg;return Array.isArray(value)&&value.length===2&&value[0]===360&&[180,240].includes(value[1])?value[1]:null;}
+function usesLxPitch(outputs){return outputs?.elevation_bus!==undefined||servoOutputPitchRange(outputs)===LX824_RANGE_DEG;}
+function pitchPhysicalAngle(outputs,logical,reversed=false){
+  if(!usesLxPitch(outputs))return logical;
+  return Math.max(0,Math.min(LX824_RANGE_DEG,LX824_CENTER_DEG+(reversed?-1:1)*(logical-135)*LX824_RANGE_DEG/LX824_LOGICAL_RANGE_DEG));
+}
+function manualPitchLimits(outputs){const value=outputs?.elevation_manual_limits_deg;return Array.isArray(value)&&value.length===2&&value.every(Number.isFinite)&&value[0]<=value[1]?value:[0,LX824_RANGE_DEG];}
+function pitchInstruction(outputs,calibration){
+  const bus=outputs?.elevation_bus;
+  if(bus&&Number.isFinite(bus.angle_deg))return {angle:bus.angle_deg,position:Number.isFinite(bus.position)?bus.position:Math.round(bus.angle_deg*1000/LX824_RANGE_DEG),move_ms:bus.move_ms,enabled:bus.enabled===true,fromBus:true};
+  const us=outputs?.servo_us?.[1];
+  if(!Number.isFinite(us))return null;
+  const angle=pitchPhysicalAngle(outputs,servoUsToAngle(us,1),calibration?.elevation_reversed===true);
+  return {angle,position:Math.round(angle*1000/LX824_RANGE_DEG),move_ms:null,enabled:outputs?.servo_enabled===true,fromBus:false};
+}
 const fresh=()=>!!S.tele&&performance.now()-S.lastRx<TRANSPORT_GRACE_MS;
 const ready=()=>fresh()&&!S.tele.fault&&!S.tele.calibrating&&S.tele.control_imu?.valid;
 const outputsActive=()=>!!(S.tele&&(S.tele.outputs.servo_enabled||S.tele.outputs.esc_armed||S.tele.outputs.esc_arming));
@@ -518,11 +541,28 @@ async function showPage(view){
   if(S.mode)await run(view==='auto'?'已切换到自动回正。':'已切换到手动控制。',()=>switchDeviceMode(view));
 }
 
-function servoValues(){return {x:angleToUs($('servo-x').value,0),y:angleToUs($('servo-y').value,1)};}
-async function sendServo(){if(!S.tele?.outputs.servo_enabled)return;await command('servo',{epoch:S.epoch,...servoValues()});}
+function servoValues(){
+  const x=angleToUs($('servo-x').value,0);
+  const azimuthLimits=S.tele?.outputs?.azimuth_limits_deg;
+  const azimuth=servoUsToAngle(x,0);
+  if(azimuthLimits&&(azimuth<azimuthLimits[0]-.1||azimuth>azimuthLimits[1]+.1))throw new Error('方位指令超出设备报告的有效行程');
+  if(S.tele&&usesLxPitch(S.tele.outputs)){
+    const elevation=Number($('servo-y').value);
+    const limits=manualPitchLimits(S.tele.outputs);
+    if(!Number.isFinite(elevation)||elevation<0||elevation>240)throw new Error('俯仰实体角须在 0～240°内');
+    if(elevation<limits[0]-.01||elevation>limits[1]+.01)throw new Error('俯仰指令超出设备机械限位');
+    return {x,elevation_deg:elevation};
+  }
+  const values={x,y:angleToUs($('servo-y').value,1)};
+  const limits=S.tele?.outputs?.elevation_limits_deg;
+  const angle=servoUsToAngle(values.y,1);
+  if(limits&&(angle<limits[0]-.1||angle>limits[1]+.1))throw new Error('俯仰指令超出设备报告的有效行程');
+  return values;
+}
+async function sendServo(){if(!S.tele?.outputs.servo_enabled)return;if(S.tele?.outputs?.elevation_bus?.enabled===false)throw new Error('俯仰 LX-824 总线未使能，无法发送舵机指令');await command('servo',{epoch:S.epoch,...servoValues()});}
 let servoTimer=0;
 function queueServo(){clearTimeout(servoTimer);servoTimer=setTimeout(()=>run('舵机角度已更新。',sendServo),80);}
-async function enableServos(){return operation('servo',async t=>{S.heartbeat=true;await command('heartbeat',{},1800,t);check(t);const ack=await command('servo_enable',{},1800,t);await waitTelemetry(p=>p.epoch>=ack.epoch&&p.outputs.servo_enabled,2000,t);$('servo-x').value=180;$('servo-y').value=135;updateLabels();});}
+async function enableServos(){return operation('servo',async t=>{S.heartbeat=true;await command('heartbeat',{},1800,t);check(t);const ack=await command('servo_enable',{},1800,t);await waitTelemetry(p=>p.epoch>=ack.epoch&&p.outputs.servo_enabled,2000,t);$('servo-x').value=180;$('servo-y').value=S.tele&&usesLxPitch(S.tele.outputs)?120:135;updateLabels();});}
 async function disableServos(){await stopPart('servo_disable');}
 
 const motorUs=()=>Math.round(1500+Number($('motor-speed').value)*2);
@@ -614,7 +654,12 @@ async function sendAutoMotor(t=ticket()){
 }
 function queueAutoMotor(){clearTimeout(autoMotorTimer);const t=ticket();if(S.tele?.outputs.esc_armed)autoMotorTimer=setTimeout(()=>run('风扇速度已更新。',()=>sendAutoMotor(t)),100);}
 
-function updateLabels(){$('servo-x-value').textContent=`${$('servo-x').value}°`;$('servo-y-value').textContent=`${$('servo-y').value}°`;$('motor-speed-value').textContent=`${$('motor-speed').value}%`;$('auto-motor-speed-value').textContent=`${$('auto-motor-speed').value}%`;}
+function updateLabels(){
+  const pitchValue=Number($('servo-y').value);
+  $('servo-x-value').textContent=`${$('servo-x').value}°`;
+  $('servo-y-value').textContent=(!S.tele||usesLxPitch(S.tele.outputs))?`${pitchValue.toFixed(1)}° 实体（中位 ${LX824_CENTER_DEG}°）`:`${pitchValue.toFixed(1)}° 逻辑`;
+  $('motor-speed-value').textContent=`${$('motor-speed').value}%`;$('auto-motor-speed-value').textContent=`${$('auto-motor-speed').value}%`;
+}
 function renderImu2(packet,isFresh){
   const view=imu2Display(packet?.imu2,packet?.t_us,isFresh);
   $('imu2-status').textContent=view.status;$('imu2-status').classList.toggle('live',view.live);
@@ -740,8 +785,27 @@ function render(){
   $('imu-status').textContent=!p?'等待':!isFresh?'连接中断':p.calibrating?'校准中':p.control_imu?.valid?({PREDICTED:'历史估算',HELD:'历史保持'})[sampleState]||'实时':({WAIT_SAMPLE:'等待新样本',NOT_FOUND:'未检测到',WAIT_INT:'等待中断',STALE:'历史超时',READ_ERROR:'读取异常'})[p.control_imu?.status]||'异常';
   $('imu-status').classList.toggle('history-reading',isFresh&&['PREDICTED','HELD'].includes(sampleState));
   $('world-status').textContent=world?`已建立 #${p.world.reference_id}`:'未建立';$('sample-rate').textContent=isFresh&&Number.isFinite(p?.sample_hz)?`${p.sample_hz} Hz`:'— Hz';
-  $('auto-servo-x').textContent=isFresh?`${usToAngle(p.outputs.servo_us[0],0)}°`:'—°';$('auto-servo-y').textContent=isFresh?`${usToAngle(p.outputs.servo_us[1],1)}°`:'—°';
-  const servoOn=!!p?.outputs.servo_enabled&&!auto;
+  const lxPitch=isFresh&&usesLxPitch(p.outputs),pitchSlider=$('servo-y');
+  const pitchLimits=lxPitch?manualPitchLimits(p.outputs):[85,185],pitchMode=isFresh?(lxPitch?'lx':'legacy'):'';
+  if(pitchMode&&pitchMode!==pitchSliderMode){
+    pitchSliderMode=pitchMode;
+    pitchSlider.min=String(pitchLimits[0]);pitchSlider.max=String(pitchLimits[1]);pitchSlider.step=lxPitch?'.1':'1';
+    pitchSlider.value=String(Math.max(pitchLimits[0],Math.min(pitchLimits[1],lxPitch?LX824_CENTER_DEG:135)));
+  }
+  if(lxPitch){
+    pitchSlider.min=String(pitchLimits[0]);pitchSlider.max=String(pitchLimits[1]);pitchSlider.step='.1';
+    const current=Number(pitchSlider.value);
+    if(!Number.isFinite(current)||current<pitchLimits[0]||current>pitchLimits[1])pitchSlider.value=String(Math.max(pitchLimits[0],Math.min(pitchLimits[1],LX824_CENTER_DEG)));
+  }
+  const pitch=isFresh?pitchInstruction(p.outputs,p.control?.servo_calibration):null;
+  $('auto-servo-x').textContent=isFresh?`${usToAngle(p.outputs.servo_us[0],0)}°`:'—°';
+  $('auto-servo-y').textContent=pitch?`${pitch.angle.toFixed(1)}°`:'—°';
+  $('auto-servo-y-detail').textContent=!isFresh?'等待俯仰指令':p.outputs?.elevation_bus?`最近下发指令 · TX ${p.outputs.elevation_bus.enabled?'使能':'停止'} · 位置 ${Math.round(pitch.position)}/1000 · ${Math.round(pitch.move_ms)} ms`:(usesLxPitch(p.outputs)?`LX-824 换算指令 · 位置 ${pitch?.position??'—'}/1000`:'旧固件逻辑指令 · 无位置反馈');
+  if(isFresh){
+    if(lxPitch){$('servo-y-min-scale').textContent=`${pitchLimits[0]}° 机械下限`;$('servo-y-center-scale').textContent=`${LX824_CENTER_DEG}° 实体中位（逻辑 135°）`;$('servo-y-max-scale').textContent=`${pitchLimits[1]}° 机械上限`;}
+    else{$('servo-y-min-scale').textContent='85°（−50°）';$('servo-y-center-scale').textContent='135° 逻辑中位';$('servo-y-max-scale').textContent='185°（+50°）';}
+  }
+  const servoOn=!!p?.outputs.servo_enabled&&!auto&&p?.outputs?.elevation_bus?.enabled!==false;
   $('servo-enable').disabled=!(connected&&ok&&manual&&!servoOn&&!busy);$('servo-disable').disabled=!(servoOn||S.operation?.kind==='servo');$('servo-x').disabled=!(manual&&ok&&servoOn);$('servo-y').disabled=!(manual&&ok&&servoOn);$('servo-center').disabled=!(manual&&ok&&servoOn);
   const armed=!!p?.outputs.esc_armed,arming=!!p?.outputs.esc_arming;$('motor-state').textContent=arming?'启动准备中':armed?`转动中 · ${Math.max(0,Math.round((p.outputs.esc_us-1500)/2))}%`:'已停止';$('motor-state').classList.toggle('live',armed||arming);
   $('motor-start').disabled=!(connected&&ok&&manual&&$('prop-confirm').checked&&!armed&&!arming&&!busy);$('motor-stop').disabled=!(armed||arming||p?.outputs.esc_signal_enabled||S.operation?.kind==='motor');
@@ -766,7 +830,7 @@ $('auto-stop').addEventListener('click',()=>run('自动控制已停止。',stopA
 $('tilt-throttle-enable').addEventListener('change',()=>run($('tilt-throttle-enable').checked?'已允许倾斜自动油门，点击开始回中后联动启动。':'自动油门已关闭，电机已停止。',toggleTiltThrottle));
 $('tilt-throttle-stop').addEventListener('click',()=>run('电机已停止，舵机回中保持运行。',stopMotor));
 $('servo-enable').addEventListener('click',()=>run('两个舵机已启用。',enableServos));$('servo-disable').addEventListener('click',()=>run('两个舵机已停止。',disableServos));
-$('servo-center').addEventListener('click',()=>{$('servo-x').value=180;$('servo-y').value=135;updateLabels();run('已发送方位180° / 俯仰135°回中指令。',sendServo);});
+$('servo-center').addEventListener('click',()=>{const lx=!!S.tele&&usesLxPitch(S.tele.outputs);$('servo-x').value=180;$('servo-y').value=lx?120:135;updateLabels();run(lx?'已发送方位180° / 俯仰实体120°（逻辑135°）回中指令。':'已发送方位180° / 俯仰逻辑135°回中指令。',sendServo);});
 $('pid-form').addEventListener('input',()=>{S.pidDirty=true;render();});
 $('pid-form').addEventListener('submit',event=>{event.preventDefault();run('PID 与映射参数已由设备回传确认。',applyPid);});
 window.addEventListener('resize',()=>drawTrend(fresh()));

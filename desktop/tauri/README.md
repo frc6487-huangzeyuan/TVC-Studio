@@ -4,7 +4,7 @@
 
 ## 本地路径
 
-`src-tauri/src/lib.rs` 默认使用本机工作台 `D:\Code\TVC-Studio-legacy`。仓库位于其他路径时，先设置：
+`src-tauri/src/lib.rs` 优先使用环境变量 TVC_STUDIO_ROOT，其次查找 EXE 同目录的 app/server.py，开发构建回退到源码仓库根目录。需要指定其他工作区时可设置：
 
 ```powershell
 $env:TVC_STUDIO_ROOT = "D:\path\to\TVC-Studio-legacy"

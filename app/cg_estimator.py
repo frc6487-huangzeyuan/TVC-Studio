@@ -56,6 +56,10 @@ _THRUST_POINT_LOCAL = (0.014149443498, 0.00957158172548, -0.071496507411)
 _THRUST_DIRECTION_LOCAL = (-0.1836653852638226, -0.14313047398080375, 0.9725125673604029)
 _NOMINAL_SERVO_CENTER = (1538.0, 1796.0)
 _NOMINAL_SERVO_DIRECTION = (1.0, -1.0)
+# LX-824：方位不变，俯仰等效中位 1500 µs、实体 240°/2000 µs。
+_LX824_SERVO_CENTER = (1538.0, 1500.0)
+_LEGACY_ELEVATION_RAD_PER_US = math.pi / 2000.0
+_LX824_ELEVATION_RAD_PER_US = math.radians(240.0) / 2000.0
 NOMINAL_MOVING_MASS_KG = sum(body["mass"] for body in _BODY_GEOMETRY.values())
 NOMINAL_ROCKET_BODY_MASS_FRACTION = (
     _BODY_GEOMETRY["rocket_body"]["mass"] / NOMINAL_MOVING_MASS_KG
@@ -252,6 +256,9 @@ class CgOffsetEstimator:
         self.reset()
 
     def reset(self):
+        self._calibration_valid = False
+        self._calibration_profile = None
+        self._elevation_rad_per_us = _LEGACY_ELEVATION_RAD_PER_US
         self._last_time = None
         self._last_raw = None
         self._thrust_n = 0.0
@@ -320,14 +327,28 @@ class CgOffsetEstimator:
             values["servo_direction_azimuth"],
             values["servo_direction_elevation"],
         )
-        calibration_ok = (
-            abs(centers[0] - _NOMINAL_SERVO_CENTER[0]) <= 4.0
-            and abs(centers[1] - _NOMINAL_SERVO_CENTER[1]) <= 4.0
-            and abs(directions[0] - _NOMINAL_SERVO_DIRECTION[0]) <= 1e-9
+        direction_matches = (
+            abs(directions[0] - _NOMINAL_SERVO_DIRECTION[0]) <= 1e-9
             and abs(directions[1] - _NOMINAL_SERVO_DIRECTION[1]) <= 1e-9
         )
-        self._calibration_valid = calibration_ok
-        if not calibration_ok:
+        if direction_matches and abs(centers[0] - _NOMINAL_SERVO_CENTER[0]) <= 4.0:
+            if abs(centers[1] - _NOMINAL_SERVO_CENTER[1]) <= 4.0:
+                profile = "legacy-180"
+            elif abs(centers[1] - _LX824_SERVO_CENTER[1]) <= 4.0:
+                profile = "lx824-240"
+            else:
+                profile = None
+        else:
+            profile = None
+        if profile != self._calibration_profile:
+            self._stable.clear()
+            self._last_time = None
+            self._baseline_ready = False
+            self._baseline_residual = None
+            self._last_valid = None
+            self._calibration_profile = profile
+        self._calibration_valid = profile is not None
+        if not self._calibration_valid:
             return self._keep(
                 _base_result(
                     "uncalibrated",
@@ -336,6 +357,9 @@ class CgOffsetEstimator:
                     reason="舵机中位或方向与冻结名义模型标定不一致",
                 )
             )
+        self._elevation_rad_per_us = (
+            _LX824_ELEVATION_RAD_PER_US if profile == "lx824-240" else _LEGACY_ELEVATION_RAD_PER_US
+        )
 
         time_s = values["time_s"]
         if self._last_time is None:
@@ -385,7 +409,7 @@ class CgOffsetEstimator:
         self._thrust_n += (commanded_thrust - self._thrust_n) * blend
 
         q_azimuth = _wrap_angle(directions[0] * (pwm_az - centers[0]) * math.pi / 1000.0)
-        q_elevation = directions[1] * (pwm_el - centers[1]) * math.pi / 2000.0
+        q_elevation = directions[1] * (pwm_el - centers[1]) * self._elevation_rad_per_us
         if not -2.4 <= q_elevation <= 1.4:
             self._stable.clear()
             return self._keep(

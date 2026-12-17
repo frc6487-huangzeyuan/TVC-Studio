@@ -100,17 +100,16 @@ int main() {
   checkRewind(geometry,359,2);
   geometry.signY=-1;
   checkRewind(geometry,1,358);
-  const ServoCalibration servo{1868,175,0,1};
-  const int elevationCenter=GimbalPid::angleToUs(servo.elevationDeg,1);
+  const ServoCalibration servo{1868,120,0,1};
+  const int elevationCenter=LX824_OUTPUT_CENTER_US;
   assert(ELEVATION_MIN_US==1315 && ELEVATION_MAX_US==1685);
-  assert(ELEVATION_NEGATIVE_OUTPUT_DEFLECTION_US==278);
-  assert(ELEVATION_POSITIVE_OUTPUT_DEFLECTION_US==416);
-  assert(servo.outputUs(1,ELEVATION_MIN_US,elevationCenter)==ELEVATION_PHYSICAL_MAX_US);
-  assert(servo.outputUs(1,ELEVATION_MAX_US,elevationCenter)==ELEVATION_PHYSICAL_MIN_US);
-  const ServoCalibration fullPitch{1800,175,0,1};
-  assert(fullPitch.outputUs(1,GimbalPid::angleToUs(125,1),elevationCenter)==elevationCenter+111);
-  assert(fullPitch.outputUs(1,GimbalPid::angleToUs(145,1),elevationCenter)==elevationCenter-167);
-  assert(servo.outputUs(1,2500,ELEVATION_PHYSICAL_MIN_US)==ELEVATION_PHYSICAL_MIN_US);
+  assert(servo.outputUs(1,ELEVATION_MIN_US,elevationCenter)==ELEVATION_MAX_US);
+  assert(servo.outputUs(1,ELEVATION_MAX_US,elevationCenter)==ELEVATION_MIN_US);
+  // LX-824 逻辑 ±25° 镜像到实体 0–240° 等效脉宽，保持反向标定。
+  const ServoCalibration fullPitch{1800,120,0,1};
+  assert(fullPitch.outputUs(1,GimbalPid::angleToUs(125,1),elevationCenter)==1574);
+  assert(fullPitch.outputUs(1,GimbalPid::angleToUs(145,1),elevationCenter)==1426);
+  assert(servo.outputUs(1,2500,elevationCenter)==ELEVATION_MIN_US);
   // 电调尚未升速时，分配量反映 1505 µs，而不是尚未发出的目标值。
   auto request=c;
   request.fullTorqueNm=2;request.basePct=50;request.maximumPct=75;request.trimNm[0]=.4f;

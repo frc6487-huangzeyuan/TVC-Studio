@@ -28,12 +28,12 @@ export function deviceServoAngles(degrees:unknown,pwm:unknown):[number,number]|n
   return null;
 }
 
-export function deviceFrame(model:DeviceModelBody[],tilt:[number,number]|null,servo:[number,number]|null):Pick<Frame,'pose'|'thrust'>{
+export function deviceFrame(model:DeviceModelBody[],tilt:[number,number]|null,servo:[number,number]|null,pitchCenterDeg=135):Pick<Frame,'pose'|'thrust'>{
   const angleByBody:Record<string,number>={
     outer_frame:tilt?.[0]??0,
     rocket_body:tilt?.[1]??0,
     azimuth_stage:servo?MathUtils.degToRad(servo[0]-180):0,
-    thrust_unit:servo?MathUtils.degToRad(servo[1]-135):0,
+    thrust_unit:servo?MathUtils.degToRad(servo[1]-pitchCenterDeg):0,
   };
   const joint=new Quaternion(),axis=new Vector3();
   const transforms=new Map<string,{position:Vector3;rotation:Quaternion}>();

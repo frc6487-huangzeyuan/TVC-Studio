@@ -1,0 +1,68 @@
+{
+  "status": "passed",
+  "serial2": {
+    "begun": true,
+    "baud": 115200,
+    "config": 0,
+    "rx": -1,
+    "tx": 5,
+    "write_calls": 1
+  },
+  "enable_bus": {
+    "initialized": true,
+    "enabled": true,
+    "moving": true,
+    "angle_deg": 120,
+    "position": 500,
+    "move_ms": 800,
+    "equivalent_us": 1500
+  },
+  "final_bus": {
+    "initialized": true,
+    "enabled": false,
+    "moving": false,
+    "angle_deg": 240,
+    "position": 1000,
+    "move_ms": 800,
+    "equivalent_us": 0
+  },
+  "frames": [
+    {
+      "kind": "move",
+      "position": 500,
+      "move_ms": 800,
+      "angle_deg": 120.0,
+      "raw": "5555fe0701f4012003e1"
+    },
+    {
+      "kind": "move",
+      "position": 0,
+      "move_ms": 800,
+      "angle_deg": 0.0,
+      "raw": "5555fe070100002003d6"
+    },
+    {
+      "kind": "move",
+      "position": 500,
+      "move_ms": 800,
+      "angle_deg": 120.0,
+      "raw": "5555fe0701f4012003e1"
+    },
+    {
+      "kind": "move",
+      "position": 1000,
+      "move_ms": 800,
+      "angle_deg": 240.0,
+      "raw": "5555fe0701e8032003eb"
+    },
+    {
+      "kind": "stop",
+      "raw": "5555fe030cf2"
+    }
+  ],
+  "pwm_us": [
+    0,
+    0,
+    0
+  ]
+}

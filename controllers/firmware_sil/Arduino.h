@@ -36,16 +36,20 @@ class HardwareSerial {
 public:
  std::deque<uint8_t> input;
  std::string output;
+ bool begun=false;
+ uint32_t baud=0;
+ int config=-1,rxPin=-1,txPin=-1;
+ uint64_t writeCalls=0;
  explicit HardwareSerial(int=0){}
- void begin(uint32_t,int=0,int=-1,int=-1){}
+ void begin(uint32_t speed,int cfg=0,int rx=-1,int tx=-1){begun=true;baud=speed;config=cfg;rxPin=rx;txPin=tx;}
  void setRxBufferSize(size_t){}
  int available(){return int(input.size());}
  int availableForWrite(){return 65536;}
  int read(){if(input.empty())return -1;int v=input.front();input.pop_front();return v;}
- size_t write(const uint8_t*p,size_t n){output.append(reinterpret_cast<const char*>(p),n);return n;}
+ size_t write(const uint8_t*p,size_t n){++writeCalls;output.append(reinterpret_cast<const char*>(p),n);return n;}
  size_t write(uint8_t b){return write(&b,1);}
  size_t print(const String&s){output+=s;return s.size();}
  template<class... T> int printf(const char*format,T...args){char b[2048];int n=std::snprintf(b,sizeof b,format,args...);if(n>0)output.append(b,std::min(n,2047));return n;}
  explicit operator bool()const{return true;}
 };
-extern HardwareSerial Serial;
+extern HardwareSerial Serial,Serial2;
