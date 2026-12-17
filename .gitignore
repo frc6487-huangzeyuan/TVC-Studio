@@ -1,0 +1,39 @@
+# Python environment and caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+
+# Frontend dependencies/build cache
+frontend/node_modules/
+frontend/dist/
+frontend/tsconfig.tsbuildinfo
+
+# Local browser runtime data (may contain cookies/login state)
+work/browser-profile/
+work/chrome-profile/
+# Per-machine selected flight-control path and compiled controller metadata
+work/studio_project.json
+
+# Compiled controller snapshots imported from external flight-control projects
+work/controllers/
+
+# Real device telemetry belongs to the local user, not source control
+real_runs/
+
+# Generic local/build artifacts
+*.pdb
+*.ilk
+.DS_Store
+Thumbs.db
+
+# Local application runtimes and experiments
+bundled/
+runtime/
+real_runs/
+work/
+runs/
+reports/
+tuning/
+*.log
+/MUJOCO_LOG.TXT

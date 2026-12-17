@@ -1,0 +1,160 @@
+/*
+ * Optional interface accent. The root keeps its existing palette until
+ * data-accent is present, so this file has no effect for the default theme.
+ */
+:root[data-accent] {
+ --accent-action:var(--action,var(--accent));
+ --accent-soft:var(--tint,color-mix(in srgb,var(--accent) 14%,var(--surface)));
+ --accent-border:color-mix(in srgb,var(--accent) 45%,var(--border));
+}
+
+/* Primary actions use the supplied action colour with white text. */
+:root[data-accent] .button.primary:not(:disabled) {
+ background:var(--accent-action);
+ border-color:color-mix(in srgb,var(--accent-action) 82%,var(--accent));
+ color:#fff;
+ box-shadow:0 2px 5px color-mix(in srgb,var(--accent-action) 24%,transparent);
+}
+
+:root[data-accent] .button.primary:hover:not(:disabled) {
+ background:color-mix(in srgb,var(--accent-action) 88%,#000);
+}
+
+:root[data-accent] .button.primary:active:not(:disabled) {
+ background:color-mix(in srgb,var(--accent-action) 80%,#000);
+}
+
+:root[data-accent] :is(.button.secondary,.icon-button,.disturb-button,.preset-row button,.curve-toolbar button):hover:not(:disabled) {
+ color:var(--accent);
+ background:var(--accent-soft);
+ border-color:var(--accent-border);
+}
+
+/* Navigation, tabs and compact selectors. */
+:root[data-accent] nav button:is(.active,[aria-current=page]) {
+ background:var(--accent-soft);
+ color:var(--accent);
+ box-shadow:inset 0 0 0 1px var(--accent-border);
+}
+
+:root[data-accent] nav button:is(.active,[aria-current=page])>span:first-child {
+ color:var(--accent);
+}
+
+:root[data-accent] nav button:is(.active,[aria-current=page]):before {
+ background:var(--accent);
+}
+
+:root[data-accent] .tabs button.active,
+:root[data-accent] .tabs button:hover {
+ color:var(--accent);
+}
+
+:root[data-accent] .tabs button.active:after {
+ background:var(--accent);
+}
+
+:root[data-accent] :is(.parameter-mode,.body-selector,.reward-options,.compare-graph-tabs,.curve-toolbar) button:is(.active,[aria-pressed=true]) {
+ background:var(--accent-soft);
+ border-color:var(--accent-border);
+ color:var(--accent);
+}
+
+:root[data-accent] .imu-mount-compass span[aria-current=step],
+:root[data-accent] .mass-bars button.active {
+ background:var(--accent-soft);
+ color:var(--accent);
+}
+
+:root[data-accent] .mass-bars .active i {
+ background:var(--accent);
+}
+
+/* Icon and link accents stay on controls and labels, outside the 3D scene. */
+:root[data-accent] .brand-icon {
+ background:var(--accent-action);
+ border-color:color-mix(in srgb,var(--accent-action) 72%,var(--border));
+ color:#fff;
+ box-shadow:0 3px 7px color-mix(in srgb,var(--accent-action) 22%,transparent);
+}
+
+:root[data-accent] :is(.topbar .breadcrumb>svg,.card-label>svg,.parameter-title>svg,.metric-row .metric-card>div:first-child svg) {
+ color:var(--accent);
+}
+
+:root[data-accent] :is(.card-label button,.project-link,.context-help summary,.text-button,.open-report,.history-scroll a,.real-record-list a,.firmware-artifacts a) {
+ color:var(--accent);
+}
+
+:root[data-accent] .import-icon {
+ background:var(--accent-soft);
+ border-color:var(--accent-border);
+ color:var(--accent);
+}
+
+/* Focus and standard form controls. Monaco is intentionally excluded. */
+:root[data-accent] :is(button,a,summary):focus-visible {
+ outline-color:var(--accent);
+}
+
+:root[data-accent] :is(input,select,textarea):not([type=range],[type=checkbox],[type=radio],.monaco-editor *):focus {
+ border-color:var(--accent)!important;
+ box-shadow:0 0 0 2px color-mix(in srgb,var(--accent) 20%,transparent)!important;
+}
+
+:root[data-accent] .number-field>div:focus-within {
+ border-color:var(--accent);
+ box-shadow:0 0 0 2px color-mix(in srgb,var(--accent) 20%,transparent);
+}
+
+:root[data-accent] :is(input[type=range],input[type=checkbox],input[type=radio],progress) {
+ accent-color:var(--accent);
+}
+
+/* Selected rows, search results and the legacy source editor chrome. */
+:root[data-accent] :is(.file-list button.active,.file-list button:hover) {
+ background:var(--accent-soft);
+ color:var(--accent);
+}
+
+:root[data-accent] tbody tr:hover {
+ background:var(--accent-soft);
+}
+
+:root[data-accent] :is(.find-list button.chosen,.find-list button:hover) {
+ background:var(--accent-soft);
+ color:var(--accent);
+}
+
+:root[data-accent] .editor-tab>span {
+ color:var(--accent);
+}
+
+:root[data-accent] .state-pill.running {
+ background:var(--accent-soft);
+ border-color:var(--accent-border);
+ color:var(--accent);
+}
+
+/* Flight IDE controls and tabs. Monaco content and its own theme are untouched. */
+:root[data-accent] .flight-ide {
+ --highlight:var(--accent-soft);
+}
+
+:root[data-accent] .flight-ide .ide-tree button.selected,
+:root[data-accent] .flight-ide .ide-tabs>div.selected {
+ background:var(--accent-soft);
+ color:var(--accent);
+}
+
+:root[data-accent] .flight-ide .ide-tabs>div.selected {
+ border-top-color:var(--accent);
+}
+
+:root[data-accent] .flight-ide .ide-tabs>div.selected>button:first-child {
+ color:var(--accent);
+}
+
+:root[data-accent] .flight-ide .ide-grip:hover:after {
+ background:var(--accent);
+}
