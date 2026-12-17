@@ -1,0 +1,39 @@
+{
+  "purpose": "只有评分器可读；盲估算法不应读取此文件",
+  "event_time_s": 36.0,
+  "sample_period_ms": 20.0,
+  "cases": {
+    "case_a": {
+      "source_run": "static_positive__original.json",
+      "offset_mm_zero_pose_body": [
+        2.0,
+        0.0
+      ],
+      "rows": 3000
+    },
+    "case_b": {
+      "source_run": "static_negative__original.json",
+      "offset_mm_zero_pose_body": [
+        -2.0,
+        0.0
+      ],
+      "rows": 3000
+    },
+    "case_c": {
+      "source_run": "static_diagonal_positive__original.json",
+      "offset_mm_zero_pose_body": [
+        2.0,
+        2.0
+      ],
+      "rows": 3000
+    },
+    "case_d": {
+      "source_run": "static_diagonal_negative__original.json",
+      "offset_mm_zero_pose_body": [
+        -2.0,
+        -2.0
+      ],
+      "rows": 3000
+    }
+  }
+}

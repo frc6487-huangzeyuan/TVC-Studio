@@ -1,0 +1,176 @@
+{
+  "scope": "盲估脚本只向估算器传观测文件；ground_truth.json 在全部估算结束后才打开。",
+  "nominal_geometry_at_zero": {
+    "torque_per_newton_ref": [
+      -0.0012488414858397936,
+      0.0018444360077628482,
+      -1.0512559789691012e-15
+    ],
+    "moving_assembly_com_ref": [
+      0.0037225311056867413,
+      -0.0019206623501822422,
+      -0.015618648193253261
+    ]
+  },
+  "actual_mass_fraction_rocket_body_over_moving_assembly": 0.48233648001326535,
+  "all_passed": true,
+  "cases": {
+    "case_a": {
+      "configured_rocket_body_offset_mm": [
+        2.0,
+        0.0
+      ],
+      "expected_effective_moving_assembly_offset_mm": [
+        0.9646729600265307,
+        0.0
+      ],
+      "pre_max_abs_mm": 0.022204634354465406,
+      "post_mean_estimate_mm": [
+        1.0374821078846197,
+        0.00947488699828495
+      ],
+      "post_error_mm": [
+        0.07280914785808901,
+        0.00947488699828495
+      ],
+      "post_max_abs_error_mm": 0.07280914785808901,
+      "baseline_ready_time_s": 7.32,
+      "reacquire_delay_s": 5.0,
+      "state_counts": {
+        "frozen_limited": 65,
+        "frozen_dynamic": 364,
+        "stabilizing": 267,
+        "valid": 2304
+      },
+      "checks": {
+        "baseline_before_10s": true,
+        "pre_max_le_0_05mm": true,
+        "post_window_valid": true,
+        "post_sign_correct": true,
+        "post_error_le_0_35mm": true,
+        "dynamic_state_observed": true,
+        "reacquire_not_immediate": true
+      },
+      "passed": true
+    },
+    "case_b": {
+      "configured_rocket_body_offset_mm": [
+        -2.0,
+        0.0
+      ],
+      "expected_effective_moving_assembly_offset_mm": [
+        -0.9646729600265307,
+        0.0
+      ],
+      "pre_max_abs_mm": 0.022204634354465406,
+      "post_mean_estimate_mm": [
+        -1.0547355820471964,
+        0.027422539114634343
+      ],
+      "post_error_mm": [
+        -0.09006262202066573,
+        0.027422539114634343
+      ],
+      "post_max_abs_error_mm": 0.09006262202066573,
+      "baseline_ready_time_s": 7.32,
+      "reacquire_delay_s": 4.759999999999998,
+      "state_counts": {
+        "frozen_limited": 65,
+        "frozen_dynamic": 345,
+        "stabilizing": 191,
+        "valid": 2399
+      },
+      "checks": {
+        "baseline_before_10s": true,
+        "pre_max_le_0_05mm": true,
+        "post_window_valid": true,
+        "post_sign_correct": true,
+        "post_error_le_0_35mm": true,
+        "dynamic_state_observed": true,
+        "reacquire_not_immediate": true
+      },
+      "passed": true
+    },
+    "case_c": {
+      "configured_rocket_body_offset_mm": [
+        2.0,
+        2.0
+      ],
+      "expected_effective_moving_assembly_offset_mm": [
+        0.9646729600265307,
+        0.9646729600265307
+      ],
+      "pre_max_abs_mm": 0.022204634354465406,
+      "post_mean_estimate_mm": [
+        1.0375352884592872,
+        1.0559987111648228
+      ],
+      "post_error_mm": [
+        0.07286232843275653,
+        0.09132575113829211
+      ],
+      "post_max_abs_error_mm": 0.09132575113829211,
+      "baseline_ready_time_s": 7.32,
+      "reacquire_delay_s": 5.020000000000003,
+      "state_counts": {
+        "frozen_limited": 65,
+        "frozen_dynamic": 378,
+        "stabilizing": 172,
+        "valid": 2385
+      },
+      "checks": {
+        "baseline_before_10s": true,
+        "pre_max_le_0_05mm": true,
+        "post_window_valid": true,
+        "post_sign_correct": true,
+        "post_error_le_0_35mm": true,
+        "dynamic_state_observed": true,
+        "reacquire_not_immediate": true
+      },
+      "passed": true
+    },
+    "case_d": {
+      "configured_rocket_body_offset_mm": [
+        -2.0,
+        -2.0
+      ],
+      "expected_effective_moving_assembly_offset_mm": [
+        -0.9646729600265307,
+        -0.9646729600265307
+      ],
+      "pre_max_abs_mm": 0.022204634354465406,
+      "post_mean_estimate_mm": [
+        -1.0543136178777217,
+        -1.2011682296292523
+      ],
+      "post_error_mm": [
+        -0.08964065785119102,
+        -0.2364952696027216
+      ],
+      "post_max_abs_error_mm": 0.2364952696027216,
+      "baseline_ready_time_s": 7.32,
+      "reacquire_delay_s": 4.659999999999997,
+      "state_counts": {
+        "frozen_limited": 65,
+        "frozen_dynamic": 348,
+        "stabilizing": 184,
+        "valid": 2403
+      },
+      "checks": {
+        "baseline_before_10s": true,
+        "pre_max_le_0_05mm": true,
+        "post_window_valid": true,
+        "post_sign_correct": true,
+        "post_error_le_0_35mm": true,
+        "dynamic_state_observed": true,
+        "reacquire_not_immediate": true
+      },
+      "passed": true
+    }
+  },
+  "limitations": [
+    "输出是完整活动总装的等效水平重心变化，不是单个 rocket_body 的局部覆盖值。",
+    "准静态近似依赖名义舵机几何与自身推力曲线；动态、饱和或低推力时冻结并保留状态原因。",
+    "仅验证 SIL 观测数据，不代表实物标定或外部真实重心测量。"
+  ]
+}

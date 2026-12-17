@@ -2,7 +2,7 @@
 
 Studio 0.1.2、Tauri 2 桌面壳和 ESP32-S3 飞控 2.5.26 共用一个仓库。普通克隆即可取得全部源码。
 
-- [飞控工程](firmware/TVC_Electronics/) · [桌面壳](desktop/tauri/) · [前端](frontend/) · [后端](app/)
+- [飞控工程](firmware/TVC_Electronics/) · [桌面壳](desktop/tauri/) · [前端](frontend/) · [后端](app/) · [本机配置、实验回放与盲估数据](examples/)
 - 完整固件 SIL 支持补偿回正和总装水平等效重心盲估。配重舵机只施加外来扰动，估算值相对首次稳态，单位 mm。
 - 在实验台选择普通 PID，点击“载入抑振参数”后按需开启补偿，启动实验即保存。双轴增益 0.25 / 0.25 / 0.20，配平 −7° / +4°，限幅 11°。该预设在 55% 姿态油门、初倾 X=5°、四项硬件质量 164.9 / 131.16 / 135.98 / 304.7 g 下的 SIL 回正时间为 2.30 s，尚未实物验证。
 - 构建环境需自行配置。编译实物固件前按[飞控说明](firmware/TVC_Electronics/README.md)从示例创建本地 NetworkSecrets.h。

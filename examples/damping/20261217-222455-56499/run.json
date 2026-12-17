@@ -1,0 +1,89 @@
+{
+  "config": {
+    "duration_s": 20.0,
+    "initial_x_deg": 5.0,
+    "initial_y_deg": 0.0,
+    "initial_azimuth_deg": 180.0,
+    "initial_elevation_deg": 135.0,
+    "control_law": "pid",
+    "model_accel_limit_dps2": 20.0,
+    "kp_x": 0.6,
+    "ki_x": 0.0,
+    "kd_x": 0.03,
+    "kp_y": 0.6,
+    "ki_y": 0.0,
+    "kd_y": 0.03,
+    "trim_x_deg": 0.0,
+    "trim_y_deg": 0.0,
+    "cg_compensation_enabled": true,
+    "cg_comp_gain": 0.2,
+    "cg_comp_limit_deg": 4.0,
+    "cg_comp_deadband_deg": 0.8,
+    "cg_comp_leak_per_s": 0.05,
+    "cg_comp_rate_limit_dps": 0.5,
+    "correction_limit_deg": 15.0,
+    "slew_us": 3.0,
+    "throttle_pct": 55.0,
+    "throttle_mode": "tilt_rate",
+    "throttle_tilt_gain": 0.1,
+    "throttle_rate_gain": 0.02,
+    "throttle_max_pct": 100.0,
+    "throttle_deadband_deg": 2.0,
+    "throttle_ramp_pct_s": 100.0,
+    "max_thrust_n": 12.0,
+    "motor_tau_s": 0.08,
+    "servo_tau_s": 0.06,
+    "servo_torque_nm": 1.5,
+    "servo_speed_deg_s": 180.0,
+    "bearing_damping": 0.01,
+    "mass_scale": 1.0,
+    "cg_offset_mm": 0.0,
+    "thrust_mode": "quadratic",
+    "max_rpm": 20000.0,
+    "thrust_curve": [
+      {
+        "rpm": 0.0,
+        "thrust_n": 0.0
+      },
+      {
+        "rpm": 5000.0,
+        "thrust_n": 0.75
+      },
+      {
+        "rpm": 10000.0,
+        "thrust_n": 3.0
+      },
+      {
+        "rpm": 15000.0,
+        "thrust_n": 6.75
+      },
+      {
+        "rpm": 20000.0,
+        "thrust_n": 12.0
+      }
+    ],
+    "body_overrides": {},
+    "hardware_masses_g": {
+      "motor": 164.9,
+      "pitch_servo": 131.16,
+      "azimuth_servo": 135.98,
+      "cg_servo": 304.7
+    },
+    "gyro_noise_dps": 0.03,
+    "accel_noise_g": 0.003,
+    "latency_ms": 5.0,
+    "drop_pct": 0.0,
+    "imu_height_mm": 0.0,
+    "azimuth_trim_deg": 0.0,
+    "neural_policy_id": null,
+    "use_truth": false,
+    "realtime": true,
+    "seed": 42
+  },
+  "build": {
+    "id": "20261217-214104-sil-3bf269",
+    "fingerprint": "4301850d4ca299ca2fa673b4a22432f468a20be838da658fcf60ede6b93915cb",
+    "adapter": "tvc-sil",
+    "scope": "完整 .ino 源码仿真 · Arduino / FreeRTOS 虚拟外设"
+  }
+}

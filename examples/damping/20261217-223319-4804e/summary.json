@@ -1,0 +1,230 @@
+{
+  "id": "20261217-223319-4804e",
+  "status": "completed",
+  "message": "实验完成",
+  "duration_s": 20.0,
+  "sample_count": 1000,
+  "peak_tilt_deg": 21.702704966146587,
+  "rms_tilt_deg": 4.639153819297416,
+  "final_tilt_deg": 0.03793666329938744,
+  "settling_time_s": 2.3,
+  "limited_pct": 8.1,
+  "created_at": "2026-12-17 22:33:20",
+  "controller": "4301850d4ca299ca2fa673b4a22432f468a20be838da658fcf60ede6b93915cb",
+  "scope": "完整 .ino 源码仿真 · Arduino / FreeRTOS 虚拟外设",
+  "mass_calibrated": false,
+  "seed": 42,
+  "cg_compensation_enabled": true,
+  "cg_compensation_final": {
+    "enabled": true,
+    "active": true,
+    "gain": 0.2,
+    "limit_deg": 4,
+    "deadband_deg": 0.8,
+    "leak_per_s": 0.05,
+    "rate_limit_dps": 0.5,
+    "estimate_deg": [
+      -0.088865,
+      0.134758
+    ]
+  },
+  "cg_estimate_final": {
+    "available": true,
+    "calibrated": true,
+    "valid": true,
+    "frozen": false,
+    "x_mm": -0.01224597061244811,
+    "y_mm": 0.021290768391157667,
+    "window_s": 1.5,
+    "state": "valid",
+    "updated_at": "2026-12-17T22:33:50+08:00",
+    "source": "frozen_nominal_model",
+    "reason": ""
+  },
+  "preparation": {
+    "status": "completed",
+    "duration_s": 10.511,
+    "source": "firmware calibration and ESC arming",
+    "virtual_nvs": {
+      "tvc-gravity/imu2-v1": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        128,
+        63,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        128,
+        191,
+        0,
+        0,
+        0,
+        0
+      ],
+      "tvc-servo/cal-v1": [],
+      "tvc-servo/cal-v2": [],
+      "tvc-servo/cal-v3": [],
+      "tvc-servo/cal-v4": [],
+      "tvc-servo/cal-v5": [],
+      "tvc-servo/cal-v6": [],
+      "tvc-servo/cal-v7": [],
+      "tvc-servo/cal-v8": [],
+      "tvc-servo/cal-v9": []
+    },
+    "firmware_config": {
+      "kp_x": 0.25,
+      "ki_x": 0.25,
+      "kd_x": 0.2,
+      "kp_y": 0.25,
+      "ki_y": 0.25,
+      "kd_y": 0.2,
+      "correction_limit_deg": 11,
+      "slew_us": 25
+    },
+    "sensor_to_body": [
+      [
+        [
+          0.0,
+          0.0,
+          1.0
+        ],
+        [
+          0.0,
+          1.0,
+          0.0
+        ],
+        [
+          -1.0,
+          0.0,
+          0.0
+        ]
+      ],
+      [
+        [
+          1.0,
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          1.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0,
+          1.0
+        ]
+      ]
+    ],
+    "release_servo_deg": [
+      180.0,
+      135.0
+    ]
+  },
+  "control_law": "pid",
+  "model_compensation": null,
+  "fidelity": "source-level SIL; modeled HAL and deterministic cooperative scheduler; not cycle-exact or hardware validated",
+  "firmware_final_state": {
+    "time_us": 30711000,
+    "fault": "",
+    "world_ready": true,
+    "calibrating": false,
+    "epoch": 10,
+    "boot": "8ea19a5adb52d921",
+    "config_rev": 2,
+    "tilt_throttle_enabled": true,
+    "tilt_throttle_rate_dps": 0,
+    "tilt_throttle_target_pct": 55,
+    "tilt_throttle_output_pct": 55,
+    "control_source": 2,
+    "calibrated": true,
+    "servo_enabled": true,
+    "esc_armed": true,
+    "esc_arming": false,
+    "auto_enabled": true,
+    "heartbeat_warning": false,
+    "control_owner": -1,
+    "bad_frames": 0,
+    "samples1": 6100,
+    "samples2": 6100,
+    "sample_age_us": 5000,
+    "pwm_us": [
+      2407.227,
+      1646.729,
+      1774.902
+    ],
+    "servo_command_us": [
+      2403,
+      1566
+    ],
+    "servo_center_us": [
+      1538,
+      1796
+    ],
+    "servo_direction": [
+      1,
+      -1
+    ],
+    "lean_deg": [
+      0.019927,
+      -0.028686
+    ],
+    "estimated_up": [
+      0.000501,
+      -0.000348,
+      1
+    ],
+    "pid": [
+      -0.004982,
+      -1.34286,
+      -0.008377,
+      0.007171,
+      1.191094,
+      0.003471
+    ],
+    "limited": false,
+    "model_enabled": false,
+    "firmware_config": {
+      "kp_x": 0.25,
+      "ki_x": 0.25,
+      "kd_x": 0.2,
+      "kp_y": 0.25,
+      "ki_y": 0.25,
+      "kd_y": 0.2,
+      "correction_limit_deg": 11,
+      "slew_us": 25
+    },
+    "compensation_config": {
+      "enabled": true,
+      "gain": 0.2,
+      "limit_deg": 4,
+      "deadband_deg": 0.8,
+      "leak_per_s": 0.05,
+      "rate_limit_dps": 0.5
+    }
+  }
+}
