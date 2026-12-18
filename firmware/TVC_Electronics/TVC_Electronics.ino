@@ -248,6 +248,7 @@ bool enableServosAtCenter() {
     servoEnabled=false;
     autoEnabled=false;
     disablePulse(0);
+    disablePulse(1);
     return false;
   }
   return true;

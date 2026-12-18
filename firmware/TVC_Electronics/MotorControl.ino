@@ -21,6 +21,7 @@ struct ElevationBusOutput {
   bool initialized=false;
   bool enabled=false; // 最近一次输出会话是否仍允许发送。
   bool moving=false;  // 已下发移动且尚未停止。
+  bool needsStop=false; // 已初始化或尝试发送移动帧，关闭输出前必须补发 0x0C。
   float angleDeg=LX824_CENTER_DEG;
   uint16_t position=500;
   uint16_t moveMs=0;
@@ -33,8 +34,12 @@ int pwmPin(int channel) { return PWM_PINS[channel]; }
 void beginActuatorOutputs() {
   // UART2 显式不分配 RX：rxPin=-1、txPin=GPIO5；GPIO16 不参与俯仰舵机。
   Serial2.begin(LX824_BAUD,SERIAL_8N1,-1,LX824_TX_PIN);
+  if(!Serial2)actuatorBusFault=true;
   elevationBus={};
   elevationBus.initialized=true;
+  // 上电后先登记停止需求：setup() 关闭输出时会发送 0x0C，
+  // 取消主控复位前可能仍在执行的定时运动。
+  elevationBus.needsStop=true;
   elevationBus.angleDeg=LX824_CENTER_DEG;
   elevationBus.position=500;
   elevationBus.outputUs=LX824_OUTPUT_CENTER_US;
@@ -48,16 +53,23 @@ int servoOutputUs(int channel, int commandUs) {
 }
 
 bool sendElevationMove(float angleDeg,uint16_t moveMs,bool force) {
-  if(!elevationBus.initialized){actuatorBusFault=true;return false;}
+  if(!elevationBus.initialized || !Serial2){actuatorBusFault=true;return false;}
   const uint16_t position=Lx824Protocol::angleToPosition(angleDeg);
   const uint16_t duration=Lx824Protocol::clampMoveMs(moveMs);
   // 自动限速每 10 ms 内可能保持同一位置；同位置同时间不重复占用总线。
   if(!force && elevationBus.enabled && elevationBus.moving &&
      elevationBus.position==position && elevationBus.moveMs==duration)return true;
+  // 写入前登记停止需求：即使 UART 只写入了部分帧，关闭输出时仍会尝试补发停止帧。
+  elevationBus.needsStop=true;
   uint8_t frame[10];
   Lx824Protocol::moveFrame(angleDeg,duration,frame);
   const size_t written=Serial2.write(frame,sizeof(frame));
-  if(written!=sizeof(frame)){actuatorBusFault=true;return false;}
+  if(written!=sizeof(frame)){
+    actuatorBusFault=true;
+    elevationBus.enabled=false;
+    elevationBus.moving=false;
+    return false;
+  }
   elevationBus.enabled=true;
   elevationBus.moving=true;
   elevationBus.position=position;
@@ -72,14 +84,20 @@ bool sendElevationOutputPulse(int outputUs,uint16_t moveMs) {
 }
 
 void stopElevationBus() {
-  if(elevationBus.initialized && (elevationBus.enabled || elevationBus.moving)) {
-    // 仅停止重发不能取消 800 ms 定时运动；必须显式下发协议 0x0C。
-    uint8_t frame[6];
-    Lx824Protocol::stopFrame(frame);
-    if(Serial2.write(frame,sizeof(frame))!=sizeof(frame))actuatorBusFault=true;
+  if(elevationBus.initialized &&
+     (elevationBus.enabled || elevationBus.moving || elevationBus.needsStop)) {
+    if(!Serial2){
+      actuatorBusFault=true;
+    } else {
+      // 仅停止重发不能取消 800 ms 定时运动；必须显式下发协议 0x0C。
+      uint8_t frame[6];
+      Lx824Protocol::stopFrame(frame);
+      if(Serial2.write(frame,sizeof(frame))!=sizeof(frame))actuatorBusFault=true;
+    }
   }
   elevationBus.enabled=false;
   elevationBus.moving=false;
+  elevationBus.needsStop=false;
 }
 
 bool elevationBusOutputEnabled() { return elevationBus.enabled; }

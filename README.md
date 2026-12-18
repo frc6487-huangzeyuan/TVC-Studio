@@ -1,6 +1,6 @@
 # TVC Studio 0.1.2 · 飞控仿真实验室
 
-**Windows 便携版** 可在 [Releases](https://github.com/frc6487-huangzeyuan/TVC-Studio/releases) 下载。完整解压至较短、可写的路径，关闭正在使用 18768 端口的其他 Studio 实例，双击 TVC Studio.exe。桌面窗口使用系统 WebView2，包内包含 Python、MuJoCo、MinGW、Arduino CLI、ESP32-S3 工具链和前端构建。
+**Windows x64 便携版** [下载完整运行包](https://github.com/frc6487-huangzeyuan/TVC-Studio/releases/latest/download/TVC-Studio-Windows-x64.zip)。完整解压至较短、可写的路径，关闭正在使用 18768 端口的其他 Studio 实例，双击 TVC Studio.exe。桌面窗口使用系统 WebView2，包内包含 Python、MuJoCo、MinGW、Arduino CLI、ESP32-S3 工具链和前端构建。
 
 **俯仰舵机** 为 [LX-824](firmware/TVC_Electronics/docs/lx824.md)。GPIO5 单线只发送，手动 0–240°、中位 120°，广播 ID 0xFE 仅适用于该总线上只有一只舵机。界面显示已发指令，实际位置需要单独测量。
 
