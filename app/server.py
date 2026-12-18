@@ -48,6 +48,7 @@ FIELD_LABELS={'throttle_pct':'基准油门','max_thrust_n':'满油门推力','ma
  'azimuth_trim_deg':'方位零位微调','initial_azimuth_deg':'方位初始角','initial_elevation_deg':'俯仰初始角',
  'thrust_curve':'推力曲线','thrust_mode':'推力模式','max_rpm':'最大转速','body_overrides':'刚体覆盖',
  'hardware_masses_g':'舵机与无刷电机质量','trim_x_deg':'X 配平偏转','trim_y_deg':'Y 配平偏转',
+ 'target_x_deg':'X 目标倾角','target_y_deg':'Y 目标倾角',
  'neural_policy_id':'神经网络策略','model_accel_limit_dps2':'角加速度上限',
  'cg_compensation_enabled':'重心偏移补偿','cg_comp_gain':'补偿学习增益','cg_comp_limit_deg':'补偿幅值上限','cg_comp_deadband_deg':'补偿死区','cg_comp_leak_per_s':'补偿泄漏','cg_comp_rate_limit_dps':'补偿变化限速'}
 
@@ -168,6 +169,8 @@ def start(cfg:Experiment):
         if tuner.poll()['status'] in ACTIVE:raise HTTPException(400,'请先停止参数优化，再开始实验。')
         state=current_project()
         if not build_is_current(state.get('build')):raise HTTPException(400,'源码尚未编译，或编译后已有改动。请先编译接入当前工程。')
+        if cfg.target_active and state.get('build',{}).get('adapter')!='tvc-sil':
+            raise HTTPException(400,'指定目标倾角仅支持完整飞控 SIL 角度 PID；当前控制器为原生或自定义接口，请将目标设为零。')
         if cfg.neural_policy_id:
             from .neural_policy import read_policy
             if state['build']['adapter']!='tvc-sil' or cfg.use_truth:
@@ -386,7 +389,7 @@ def tuning_apply(cfg:Experiment,stop_running:bool=False):
         try:recorded=Experiment(**snapshot)
         except ValueError as exc:raise HTTPException(400,f'该训练记录的实验条件已不适用：{exc}')
         # 控制律、模型加速度上限与姿态输入源属于候选自身的定义，由记录决定，不参与“工况已改变”的比较。
-        ignored=expected|{'duration_s','initial_x_deg','initial_y_deg','realtime','seed','control_law','use_truth'}
+        ignored=expected|{'duration_s','initial_x_deg','initial_y_deg','realtime','seed','control_law','use_truth','target_x_deg','target_y_deg'}
         if recorded.control_law=='model':ignored.add('model_accel_limit_dps2')
         current_view=cfg.model_dump(exclude=ignored);recorded_view=recorded.model_dump(exclude=ignored)
         changed=[k for k in recorded_view if current_view.get(k)!=recorded_view[k]]

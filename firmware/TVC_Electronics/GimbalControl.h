@@ -187,6 +187,10 @@ public:
         compensation_.configure(config_.compensation);
         residual_[0]=residual_[1]=0;
         trackingDirection_=false;
+        targetX_=targetY_=0;
+        targetSettling_=false;
+        settleTime_=0;
+        transitionError_=0;
     }
     const AnglePid &x() const {
         return x_;
@@ -210,6 +214,12 @@ public:
         return limited_;
     }
     float compensationEstimate(int axis) const { return compensation_.estimate[axis]; }
+    // 普通角度 PID（向量 PID/双环 PID）的物理机体 X/Y 目标倾角上限，单位度。
+    static constexpr float TARGET_LIMIT_DEG=10.0f;
+    static bool targetValid(float x,float y) {
+        return std::isfinite(x) && std::isfinite(y) &&
+               std::fabs(x)<=TARGET_LIMIT_DEG && std::fabs(y)<=TARGET_LIMIT_DEG;
+    }
     const GimbalConfig &config() const {
         return config_;
     }
@@ -339,7 +349,7 @@ public:
                           float leanX,float leanY,const int actualUs[2],
                           int targetUs[2],bool allowIntegral=true,float rateX=NAN,float rateY=NAN) {
         if(!configurationValid() || !sampleUs ||
-                !std::isfinite(targetX) || !std::isfinite(targetY) ||
+                !targetValid(targetX,targetY) ||
                 !std::isfinite(leanX) || !std::isfinite(leanY)) return INVALID;
         if(config_.cascade.enabled&&(!std::isfinite(rateX)||!std::isfinite(rateY)))return INVALID;
         for(int k=0; k<2; ++k)
@@ -355,6 +365,7 @@ public:
                 cascade_[0].prime(leanX,rateX);
                 cascade_[1].prime(leanY,rateY);
             }
+            targetX_=targetX;targetY_=targetY;
             sampleUs_=sampleUs;
             return WAITING;
         }
@@ -375,10 +386,29 @@ public:
             ux=x_.terms().output;
             uy=y_.terms().output;
         }
+        const float errX=AnglePid::angleDifference(targetX,leanX);
+        const float errY=AnglePid::angleDifference(targetY,leanY);
+        // 目标跳变产生的跟随误差不是重心扰动。目标改变后先等待姿态真正
+        // 接近新目标并稳定下来，再允许补偿学习；静态偏置留下的稳态误差
+        // 仍会在此后正常学习。零目标且目标未变时完全沿用原学习逻辑。
+        if(targetX!=targetX_ || targetY!=targetY_) {
+            targetX_=targetX;targetY_=targetY;
+            targetSettling_=true;
+            settleTime_=0;
+            transitionError_=std::hypot(errX,errY);
+        }
+        bool learnCompensation=true;
+        if(targetSettling_) {
+            const float errorMagnitude=std::hypot(errX,errY);
+            const float rateMagnitude=std::hypot(measurementRate(0),measurementRate(1));
+            const bool converged=errorMagnitude<0.7f*transitionError_+0.5f;
+            if(converged && rateMagnitude<=0.5f) settleTime_+=dt_;
+            else settleTime_=0;
+            if(settleTime_>=0.3f) targetSettling_=false;
+            learnCompensation=!targetSettling_;
+        }
         if(compensationActive) {
-            const float errX=AnglePid::angleDifference(targetX,leanX);
-            const float errY=AnglePid::angleDifference(targetY,leanY);
-            if(!compensation_.update(errX,errY,dt_,residual_[0],residual_[1],true,limited_)) return INVALID;
+            if(!compensation_.update(errX,errY,dt_,residual_[0],residual_[1],true,limited_,learnCompensation)) return INVALID;
         } else if(!compensation_.update(0,0,dt_,0,0,false,false)) return INVALID;
         float vx,vy;
         // estimate 以 PID 误差坐标（sign 变换前）学习，叠加配平时须再乘 sign 进入纠偏向；
@@ -457,4 +487,7 @@ private:
     float dt_;
     bool limited_;
     bool trackingDirection_;
+    float targetX_,targetY_;
+    bool targetSettling_;
+    float settleTime_,transitionError_;
 };

@@ -59,6 +59,8 @@ class Experiment(BaseModel):
     kp_x:float=Field(.6,ge=0,le=10);ki_x:float=Field(0,ge=0,le=2);kd_x:float=Field(.03,ge=0,le=2)
     kp_y:float=Field(.6,ge=0,le=10);ki_y:float=Field(0,ge=0,le=2);kd_y:float=Field(.03,ge=0,le=2)
     trim_x_deg:float=Field(0,ge=-25,le=25);trim_y_deg:float=Field(0,ge=-25,le=25)
+    target_x_deg:float=Field(0,ge=-10,le=10,description='完整固件 SIL 角度 PID 的机体 X 目标倾角')
+    target_y_deg:float=Field(0,ge=-10,le=10,description='完整固件 SIL 角度 PID 的机体 Y 目标倾角')
     cg_compensation_enabled:bool=False
     cg_comp_gain:float=Field(.2,gt=0,le=10)
     cg_comp_limit_deg:float=Field(4,gt=0,le=15)
@@ -111,7 +113,15 @@ class Experiment(BaseModel):
             raise ValueError('推力曲线必须覆盖最高转速。')
         if self.cg_comp_deadband_deg>self.cg_comp_limit_deg:
             raise ValueError('补偿死区不能大于补偿幅值上限。')
+        if self.target_active and self.control_law!='pid':
+            raise ValueError('指定目标倾角仅支持角度 PID，模型换算模式请将目标设为零。')
+        if self.target_active and self.neural_policy_id:
+            raise ValueError('指定目标倾角仅支持基础角度 PID，不支持神经网络策略。')
         return self
+
+    @property
+    def target_active(self):
+        return abs(self.target_x_deg)>1e-12 or abs(self.target_y_deg)>1e-12
 
 def cg_compensation_fields(cfg):
     """飞控 compensation_config 请求体；只使用选项，不读取配重或真值。"""
@@ -310,6 +320,7 @@ def lean(r):return lean_from_up(r[2])
 def idle_packet():
     m,d,_=make_model(Experiment(initial_x_deg=0))
     return {'kind':'frame','status':'ready','time':0,'pose':poses(m,d),'x':0,'y':0,'est_x':0,'est_y':0,
+            'target_x':0.,'target_y':0.,'target_error_x':0.,'target_error_y':0.,'target_error_tilt':0.,
             'pwm':[1500,1500],'servo_deg':[180,135],'thrust':0,'throttle':0,'pid':[0]*6,
             'limited':False,'age_ms':0,'rtf':0,'samples':0,'gyro':[0,0,0],'accel':[0,0,1]}
 
@@ -345,6 +356,35 @@ def write_csv(folder,history):
 
 class PreparationStopped(Exception):pass
 
+def target_episode_metrics(history,target_x=0.0,target_y=0.0):
+    """实际倾角与相对目标误差分别统计；零目标时主指标保持历史口径。"""
+    target_active=abs(target_x)>1e-12 or abs(target_y)>1e-12
+    actual=[]
+    error=[]
+    for p in history:
+        actual_value=p.get('tilt',math.hypot(p.get('x',0),p.get('y',0)))
+        actual.append(actual_value)
+        error.append(math.hypot(p.get('x',0)-target_x,p.get('y',0)-target_y) if target_active else actual_value)
+    actual=np.asarray(actual,dtype=float);error=np.asarray(error,dtype=float)
+    settled=None
+    for i in range(max(0,len(error)-25)):
+        if np.max(error[i:])<2 and (len(error)-i)>=25:settled=history[i]['time'];break
+    tail=history[-1] if history else {}
+    return {
+        'peak_tilt_deg':float(error.max()) if len(error) else None,
+        'rms_tilt_deg':float(np.sqrt(np.mean(error**2))) if len(error) else None,
+        'final_tilt_deg':float(error[-1]) if len(error) else None,'settling_time_s':settled,
+        'actual_peak_tilt_deg':float(actual.max()) if len(actual) else None,
+        'actual_rms_tilt_deg':float(np.sqrt(np.mean(actual**2))) if len(actual) else None,
+        'actual_final_tilt_deg':float(actual[-1]) if len(actual) else None,
+        'target_x_deg':float(target_x),'target_y_deg':float(target_y),'target_active':target_active,
+        'error_metrics_relative_to_target':target_active,
+        'peak_target_error_deg':float(error.max()) if len(error) else None,
+        'rms_target_error_deg':float(np.sqrt(np.mean(error**2))) if len(error) else None,
+        'final_target_error_deg':float(error[-1]) if len(error) else None,
+        'final_target_error_x_deg':tail.get('target_error_x'),'final_target_error_y_deg':tail.get('target_error_y'),
+    }
+
 def run_experiment(config,build,run_id,outbox,commands,record=True,scheduled_disturbances=None,capture_pose=False):
     steps = experiment_steps(config,build,run_id,outbox,commands,record,scheduled_disturbances,capture_pose)
     try:
@@ -367,6 +407,11 @@ def experiment_steps(config,build,run_id,outbox,commands,record=True,scheduled_d
     policy=None
     last_policy_frame=None
     try:
+        if cfg.target_active:
+            if build.get('adapter')!='tvc-sil':
+                raise ValueError('指定目标倾角仅支持完整飞控 SIL 的角度 PID；自定义/原生控制器请将目标设为零。')
+            if action_mode:
+                raise ValueError('指定目标倾角不支持神经网络/动作策略训练，请将目标设为零。')
         if cfg.neural_policy_id or action_mode:
             from .neural_policy import Policy, command, observation, read_policy
             if build.get('adapter')!='tvc-sil' or cfg.use_truth:
@@ -518,11 +563,18 @@ def experiment_steps(config,build,run_id,outbox,commands,record=True,scheduled_d
                 reason='failed';message='超过神经网络实验倾角阈值，结束仿真。';break
             if tick%20==0:
                 truth=lean(data.site_xmat[site].reshape(3,3));elapsed=time.perf_counter()-start_wall
+                actual_x,actual_y=float(truth[0]),float(truth[1])
+                actual_tilt=math.degrees(math.acos(float(np.clip(data.site_xmat[site].reshape(3,3)[2,2],-1,1))))
+                target_error_x=actual_x-cfg.target_x_deg;target_error_y=actual_y-cfg.target_y_deg
+                target_error_tilt=math.hypot(target_error_x,target_error_y) if cfg.target_active else actual_tilt
                 packet={'kind':'frame','run_id':run_id,'status':'running','time':round(data.time,6),'control_law':('model' if sil.latest['model_enabled'] else 'pid') if sil is not None else cfg.control_law,
-                  'pose':poses(model,data),'x':float(truth[0]),'y':float(truth[1]),
+                  'pose':poses(model,data),'x':actual_x,'y':actual_y,
                   'thrust_origin':data.site_xpos[thrust_site].tolist(),
                   'thrust_direction':(data.xmat[thrust_body].reshape(3,3)@META['thrust_direction_in_link']).tolist(),
-                  'tilt':math.degrees(math.acos(float(np.clip(data.site_xmat[site].reshape(3,3)[2,2],-1,1)))),
+                  'tilt':actual_tilt,
+                  'target_x':cfg.target_x_deg,'target_y':cfg.target_y_deg,
+                  'target_error_x':target_error_x,'target_error_y':target_error_y,
+                  'target_error_tilt':target_error_tilt,
                   'est_x':out.estimated_lean_deg[0],'est_y':out.estimated_lean_deg[1],
                   'pwm':list(out.pwm_us),'servo_deg':[math.degrees(data.qpos[2]-trim)+180,math.degrees(data.qpos[3])+135],
                   'thrust':force,'rpm':rpm,'throttle':out.throttle_pct,'pid':list(out.pid),'limited':bool(out.limited),
@@ -563,15 +615,12 @@ def experiment_steps(config,build,run_id,outbox,commands,record=True,scheduled_d
         reason='error';message=str(exc)
         if record:(folder/'error.log').write_text(traceback.format_exc(),encoding='utf-8')
     tail=history[-1] if history else {}
-    tilt=np.array([p.get('tilt',math.hypot(p['x'],p['y'])) for p in history])
-    settled=None
-    for i in range(max(0,len(tilt)-25)):
-        if np.max(tilt[i:])<2 and (len(tilt)-i)>=25:settled=history[i]['time'];break
-    if reason=='completed' and settled is None:
-        message='实验运行结束，但姿态未持续稳定在 ±2° 内。'
+    metrics=target_episode_metrics(history,cfg.target_x_deg,cfg.target_y_deg)
+    if reason=='completed' and metrics['settling_time_s'] is None:
+        message=('实验运行结束，但实际倾角未持续保持在目标 ±2° 内。' if cfg.target_active
+                 else '实验运行结束，但姿态未持续稳定在 ±2° 内。')
     summary={'id':run_id,'status':reason,'message':message,'duration_s':tail.get('time',0),'sample_count':len(history),
-      'peak_tilt_deg':float(tilt.max()) if len(tilt) else None,'rms_tilt_deg':float(np.sqrt(np.mean(tilt**2))) if len(tilt) else None,
-      'final_tilt_deg':float(tilt[-1]) if len(tilt) else None,'settling_time_s':settled,
+      **metrics,
       'limited_pct':100*sum(p['limited'] for p in history)/len(history) if history else 0,
       'created_at':time.strftime('%Y-%m-%d %H:%M:%S',time.localtime(started)),
       'controller':build['fingerprint'],'scope':build['scope'],'mass_calibrated':False,'seed':cfg.seed,
@@ -676,11 +725,12 @@ class SimulationManager:
         folder=ROOT/'runs'/self.run_id;folder.mkdir(exist_ok=True)
         frames=[p for p in self.capture if p.get('kind')=='frame' and p.get('status') not in ('starting','ready')]
         if frames:self.capture=frames
-        tilts=[p.get('tilt',0) for p in self.capture]
+        target_x=float((self.current_config or {}).get('target_x_deg',0))
+        target_y=float((self.current_config or {}).get('target_y_deg',0))
+        metrics=target_episode_metrics(self.capture,target_x,target_y)
+        metrics['settling_time_s']=None
         summary={'id':self.run_id,'status':'error','message':message,'duration_s':self.latest.get('time',0),
-          'sample_count':len(self.capture),'peak_tilt_deg':max(tilts) if tilts else None,
-          'rms_tilt_deg':math.sqrt(sum(v*v for v in tilts)/len(tilts)) if tilts else None,
-          'final_tilt_deg':tilts[-1] if tilts else None,'settling_time_s':None,
+          'sample_count':len(self.capture),**metrics,
           'limited_pct':100*sum(bool(p.get('limited')) for p in self.capture)/len(self.capture) if self.capture else 0,
           'created_at':time.strftime('%Y-%m-%d %H:%M:%S'),'controller':self.current_build['fingerprint'],
           'scope':self.current_build['scope'],'mass_calibrated':False,'seed':self.current_config['seed']}

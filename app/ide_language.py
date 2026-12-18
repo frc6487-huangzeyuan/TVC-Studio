@@ -14,6 +14,7 @@ from .ide import sources
 
 def clangd_binary():
     candidates = [
+        ROOT/'runtime/clangd/bin/clangd.exe',
         shutil.which('clangd'),
         *sorted(Path(r'D:\Code\Arduino-VSCode-Tools\clangd').glob('*/bin/clangd.exe'), reverse=True),
         Path(os.environ.get('LOCALAPPDATA',''))/'Programs/Arduino IDE/resources/app/lib/backend/resources/clangd.exe'
@@ -84,14 +85,21 @@ async def session(ws):
         child.stdin.flush()
 
     async def from_editor():
-        valid = {'didOpen','didClose','didChange','completion','definition','hover','documentSymbol'}
+        valid = {'didOpen','didClose','didChange','completion','definition','hover','documentSymbol','codeAction'}
         while True:
             msg = await ws.receive_json()
             method = msg['method']
             if method=='initialize':
                 msg['params'] = {'processId':os.getpid(), 'rootUri':root.as_uri(),
-                    'capabilities':{'textDocument':{'hover':{'contentFormat':['plaintext']}}},
+                    'capabilities':{'textDocument':{
+                        'hover':{'contentFormat':['markdown','plaintext']},
+                        'codeAction':{'codeActionLiteralSupport':{
+                            'codeActionKind':{'valueSet':['quickfix']}}},
+                    }},
                     'initializationOptions':{'fallbackFlags':clang_flags(root), 'clangdFileStatus':False}}
+            elif method=='$/cancelRequest':
+                if not isinstance(msg.get('params',{}).get('id'),int):
+                    continue
             elif method!='initialized':
                 if method not in {'textDocument/'+kind for kind in valid}:
                     continue

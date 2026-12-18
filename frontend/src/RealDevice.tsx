@@ -23,6 +23,7 @@ type Entry={id:string;status:string;transport:string;count:number;started_utc:st
 type Live={packet:Packet;transport:'usb'|'wifi';received:number};
 type Point={time:number;x:number;y:number;target_x:number;target_y:number};
 const format=(n:unknown,d=2)=>typeof n==='number'&&Number.isFinite(n)?n.toFixed(d):'—';
+const targetInputText=(n:number)=>String(Number(n.toFixed(2)));
 const LX824_RANGE_DEG=240,LX824_CENTER_DEG=120,LX824_LOGICAL_RANGE_DEG=270;
 const vector=(v:unknown,d=2)=>Array.isArray(v)&&v.length===3?v.map(n=>format(n,d)).join(' / '):'—';
 async function request(path:string,body?:unknown){const r=await fetch('/api/real'+path,body===undefined?undefined:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const data=await r.json();if(!r.ok)throw new Error(typeof data.detail==='string'?data.detail:'请求失败');return data;}
@@ -53,7 +54,7 @@ export default function RealDevice({runs,api,replay,backendConnected,onActivityC
  const [snap,setSnap]=useState<Snapshot|null>(null),[live,setLive]=useState<Live|null>(null),[now,setNow]=useState(performance.now()),[points,setPoints]=useState<Point[]>([]);
  const [records,setRecords]=useState<Entry[]>([]),[recording,setRecording]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[cgEstimate,setCgEstimate]=useState<CgEstimate|null>(null);
  const [servoX,setServoX]=useState(180),[servoY,setServoY]=useState(120),[motor,setMotor]=useState(25),[autoMotor,setAutoMotor]=useState(0),[propConfirmed,setPropConfirmed]=useState(false);
- const [targetX,setTargetX]=useState(0),[targetY,setTargetY]=useState(0),[targetDirty,setTargetDirty]=useState(false);
+ const [targetX,setTargetX]=useState('0'),[targetY,setTargetY]=useState('0'),[targetDirty,setTargetDirty]=useState(false);
  const [thrustModeWanted,setThrustModeWanted]=useState<'EXHAUST'|'INTAKE'>('EXHAUST'),[thrustDirty,setThrustDirty]=useState(false);
  const [leadEnabled,setLeadEnabled]=useState(false),[leadZero,setLeadZero]=useState(80),[leadPole,setLeadPole]=useState(40),[leadDirty,setLeadDirty]=useState(false);
  const [cascadeEnabled,setCascadeEnabled]=useState(false),[cascadeValues,setCascadeValues]=useState(cascadeDefaults),[cascadeDirty,setCascadeDirty]=useState(false);
@@ -142,7 +143,14 @@ export default function RealDevice({runs,api,replay,backendConnected,onActivityC
  const chartTargetX=targetActive&&Number.isFinite(targetTilt?.[0])?targetTilt[0]:0;
  const chartTargetY=targetActive&&Number.isFinite(targetTilt?.[1])?targetTilt[1]:0;
  const currentX=Array.isArray(tele?.control?.error_deg)?tele.control.error_deg[1]:null,currentY=Array.isArray(tele?.control?.error_deg)?tele.control.error_deg[0]:null;
- const canSetTarget=!!(fresh&&attitude&&targetActive&&servoOutputOn&&!tele?.calibrating&&!opBusy);
+ const targetSupported=!!(fresh&&tele?.control?.tilt_target_active!==undefined&&Array.isArray(targetTilt)&&targetTilt.length===2&&targetTilt.every(Number.isFinite));
+ const canSetTarget=!!(targetSupported&&attitude&&targetActive&&servoOutputOn&&!tele?.calibrating&&!opBusy);
+ const targetLimit=tele?.control?.tilt_target_mode==='THRUST_TORQUE'?20:10;
+ const targetXValue=Number(targetX),targetYValue=Number(targetY),targetInputValid=targetX.trim()!==''&&targetY.trim()!==''&&Number.isFinite(targetXValue)&&Number.isFinite(targetYValue)&&Math.abs(targetXValue)<=targetLimit&&Math.abs(targetYValue)<=targetLimit;
+ const targetReadback=!!(fresh&&targetActive&&Array.isArray(targetTilt)&&targetTilt.length===2&&targetTilt.every(Number.isFinite));
+ const targetModeLabel=tele?.control?.tilt_target_mode==='THRUST_TORQUE'?'推力力矩闭环':tele?.control?.tilt_target_mode==='CASCADE_PID'?'双环 PID':'向量 PID';
+ const targetError=Array.isArray(tele?.control?.tilt_target_error_deg)&&tele.control.tilt_target_error_deg.length===2&&tele.control.tilt_target_error_deg.every(Number.isFinite)?tele.control.tilt_target_error_deg:null;
+ const targetStateText=!fresh?'等待飞控遥测':!targetSupported?'当前固件未提供目标倾角，请更新飞控':!targetActive?'目标未启用 · 启动自动控制后可设置':!targetReadback?'等待设备读回目标':tele?.control?.tilt_target_reached?'已进入 ±1° · 持续保持目标':'正在调节并持续保持目标';
  const thrustDirection=tele?.control?.thrust_direction==='INTAKE'?'INTAKE':tele?.control?.thrust_direction==='EXHAUST'?'EXHAUST':null;
  const canSetThrustDirection=!!(fresh&&thrustDirection&&!outputActive&&!tele?.calibrating&&!opBusy);
  const cascade=tele?.control?.cascade;
@@ -175,10 +183,10 @@ export default function RealDevice({runs,api,replay,backendConnected,onActivityC
  const linkStatus=snap?.connecting?'正在连接':!connected?'未连接':fresh?`${transport} 已连接`:live?'遥测超时':`等待 ${transport} 遥测`;
  const modelStatus=tilt?(servo?'实时倾斜与舵机指令':'实时倾斜 · 云台参考位'):servo?'舵机指令 · 箭体参考位':'参考姿态';
  useEffect(()=>{if(!snap?.autoFanWanted)setAutoMotor(0);},[snap?.autoFanWanted]);
- useEffect(()=>{if(!targetActive){setTargetX(0);setTargetY(0);setTargetDirty(false);}},[targetActive]);
+ useEffect(()=>{if(!targetActive){setTargetX('0');setTargetY('0');setTargetDirty(false);}},[targetActive]);
  useEffect(()=>{
   if(targetActive&&!targetDirty&&Array.isArray(targetTilt)&&targetTilt.length===2&&targetTilt.every(Number.isFinite)){
-   setTargetX(targetTilt[0]);setTargetY(targetTilt[1]);
+   setTargetX(targetInputText(targetTilt[0]));setTargetY(targetInputText(targetTilt[1]));
   }
  },[targetActive,targetDirty,targetTilt?.[0],targetTilt?.[1]]);
  useEffect(()=>{if(thrustDirection&&!thrustDirty)setThrustModeWanted(thrustDirection);},[thrustDirection,thrustDirty]);
@@ -194,7 +202,7 @@ export default function RealDevice({runs,api,replay,backendConnected,onActivityC
  useEffect(()=>{if(!fresh||cascadeDirtyRef.current||!cascade)return;setCascadeEnabled(cascade.enabled===true);setCascadeValues(Object.fromEntries(Object.keys(cascadeDefaults).map(key=>[key,cascade[key]])));},[fresh,cascadeDirty,cascade]);
  const applyCascade=async()=>{setError('');setNotice('');try{if(!engine.current)throw new Error('控制代码尚未加载。');await engine.current.configureCascade({enabled:cascadeEnabled,...cascadeValues});cascadeDirtyRef.current=false;setCascadeDirty(false);setNotice('双环 PID 已由设备回传确认。');}catch(e){setError(e instanceof Error?e.message:String(e));}};
  const applyPid=async()=>{setError('');try{if(!engine.current)throw new Error('控制代码尚未加载。');await engine.current.applyPid();setPidDirty(false);setNotice('PID 已由设备回传确认。');}catch(e){setError(e instanceof Error?e.message:String(e));}};
- const sendTarget=async(x=targetX,y=targetY)=>{setError('');setNotice('');try{if(!engine.current)throw new Error('控制代码尚未加载。');await engine.current.setAttitudeTarget(x,y);setTargetX(x);setTargetY(y);setTargetDirty(false);setNotice('目标倾角已由飞控确认。');}catch(e){setError(e instanceof Error?e.message:String(e));}};
+ const sendTarget=async(x=Number(targetX),y=Number(targetY))=>{setError('');setNotice('');try{if(!Number.isFinite(x)||!Number.isFinite(y)||Math.abs(x)>targetLimit||Math.abs(y)>targetLimit)throw new Error('目标倾角必须在 X/Y 各 ±'+targetLimit+'° 内');if(!engine.current)throw new Error('控制代码尚未加载。');await engine.current.setAttitudeTarget(x,y);setTargetX(targetInputText(x));setTargetY(targetInputText(y));setTargetDirty(false);setNotice('目标倾角已由飞控确认，控制器将持续保持该目标。');}catch(e){setError(e instanceof Error?e.message:String(e));}};
  const sendThrustDirection=async()=>{setError('');setNotice('');try{if(!engine.current)throw new Error('控制代码尚未加载。');await engine.current.setThrustDirection(thrustModeWanted);setThrustDirty(false);setNotice('推力方向已由飞控确认。');}catch(e){setError(e instanceof Error?e.message:String(e));}};
  const start=async()=>{if(!liveRef.current||performance.now()-liveRef.current.received>=2500)return;setBusy(true);setError('');let started=false;
   try{const meta=await request('/record/start',{transport:liveRef.current.transport});started=true;recordId.current=meta.id;
@@ -283,12 +291,14 @@ export default function RealDevice({runs,api,replay,backendConnected,onActivityC
     <p className="field-note">IMU1：{fresh?sensor(tele?.imus?.[0]):'等待数据'}<br/>加速度 / 角速度：{fresh&&tele?.imus?.[0]?.valid?vector(tele.imus[0].a):'—'} g · {fresh&&tele?.imus?.[0]?.valid?vector(tele.imus[0].g,1):'—'} °/s<br/>IMU2：{fresh?sensor(tele?.imu2):'等待数据'}<br/>加速度 / 角速度：{fresh&&tele?.imu2?.valid?vector(tele.imu2.a_g):'—'} g · {fresh&&tele?.imu2?.valid?vector(tele.imu2.g_dps,1):'—'} °/s</p>
     <div className="real-actions"><button className="button primary compact" disabled={!(ready&&attitude&&world&&tele?.control?.mount_ready&&tele?.control?.tilt_valid&&!auto&&(!armed&&!arming||tele?.control?.auto_motor_allowed)&&!opBusy)} onClick={()=>invoke('姿态控制已启动。','startAutomatic')}>{snap?.autoThrottleWanted?'开始姿态控制 + 自动推力':'开始姿态控制'}</button><button className="button secondary compact" disabled={!(auto||snap?.autoFanWanted||snap?.autoThrottleWanted||armed||arming||snap?.operation==='auto'||snap?.operation==='auto-motor')} onClick={()=>invoke('自动控制已停止。','stopAutomatic')}>停止自动控制</button></div>
     <div className="target-tilt-control">
-     <h4>目标机体倾角（相对竖直）</h4>
-     <p className="field-note">设备目标：X {targetActive?format(targetTilt?.[0],1):'—'}° · Y {targetActive?format(targetTilt?.[1],1):'—'}° · 当前：X {format(currentX,1)}° · Y {format(currentY,1)}° · {tele?.control?.tilt_target_mode==='THRUST_TORQUE'?'推力力矩闭环':tele?.control?.tilt_target_mode==='CASCADE_PID'?'双环 PID':'向量 PID'} · {!targetActive?'目标未启用':tele?.control?.tilt_target_reached?'已进入 ±1°':'调整中'}</p>
-     <div className="real-input-grid"><label>目标 X / °<input id="target-x" type="number" min="-20" max="20" step="0.5" value={targetX} disabled={!canSetTarget} onChange={e=>{setTargetDirty(true);setTargetX(Number(e.target.value));}}/></label><label>目标 Y / °<input id="target-y" type="number" min="-20" max="20" step="0.5" value={targetY} disabled={!canSetTarget} onChange={e=>{setTargetDirty(true);setTargetY(Number(e.target.value));}}/></label></div>
-     <div className="real-actions"><button className="button primary compact" disabled={!canSetTarget||!targetDirty} onClick={()=>void sendTarget()}>应用目标倾角</button><button className="button secondary compact" disabled={!canSetTarget} onClick={()=>{setTargetDirty(true);void sendTarget(0,0);}}>目标回正 0°</button></div>
+     <h4>持续保持目标倾角（相对竖直）</h4>
+     <p className="field-note" role="status">设备目标：X {targetReadback?format(targetTilt?.[0],1):'—'}° · Y {targetReadback?format(targetTilt?.[1],1):'—'}° · 当前：X {format(currentX,1)}° · Y {format(currentY,1)}° · 偏差 ΔX/ΔY：{format(targetError?.[0],1)}° / {format(targetError?.[1],1)}°</p>
+     <p className="field-note"><b>控制状态：</b>{targetStateText}{targetReadback&&fresh?` · ${targetModeLabel}`:''}{targetDirty?' · 有待应用的修改':''}</p>
+     <div className="real-input-grid"><label>目标 X / °<input id="target-x" aria-label="目标 X 倾角" type="number" inputMode="decimal" min={-targetLimit} max={targetLimit} step="0.1" value={targetX} disabled={!canSetTarget} onChange={e=>{setTargetDirty(true);setTargetX(e.target.value);}}/></label><label>目标 Y / °<input id="target-y" aria-label="目标 Y 倾角" type="number" inputMode="decimal" min={-targetLimit} max={targetLimit} step="0.1" value={targetY} disabled={!canSetTarget} onChange={e=>{setTargetDirty(true);setTargetY(e.target.value);}}/></label></div>
+     {!targetInputValid&&<p className="field-note target-input-error" role="alert">目标 X/Y 均须为 ±{targetLimit}° 内的数字。</p>}
+     <div className="real-actions"><button className="button primary compact" disabled={!canSetTarget||!targetDirty||!targetInputValid} onClick={()=>void sendTarget()}>应用目标</button><button className="button secondary compact" disabled={!canSetTarget} onClick={()=>void sendTarget(0,0)}>目标归零 0°</button></div>
      <label className="check-field"><input id="tilt-throttle-enable" type="checkbox" checked={!!snap?.autoThrottleWanted} disabled={!(fresh&&attitude&&(snap?.autoThrottleWanted||(ready&&world&&!opBusy&&!outputActive&&!snap?.autoFanWanted&&tele?.control?.tilt_throttle)))} onChange={()=>invoke('自动推力许可已更新。','toggleTiltThrottle')}/> 目标误差联动自动推力</label>
-     <p className="field-note">机体 X/Y 各限 ±20°，停止自动控制或切换模式后目标清零。</p>
+     <p className="field-note">机体 X/Y 各限 ±{targetLimit}°，默认 0°。点击“应用目标”后由飞控按当前控制律持续追踪并保持；点击“目标归零 0°”可随时恢复竖直目标。停止自动控制或切换模式后设备目标清零。</p>
     </div>
    </div><div><h3>手动舵机</h3><div className="real-actions"><button className="button secondary compact" disabled={!(ready&&manual&&!servoOn&&!opBusy)} onClick={()=>{setServoX(180);setServoY(pitchCenterDeg);invoke('舵机已启用。','enableServos');}}>启用舵机</button><button className="button secondary compact" disabled={!(servoOn||snap?.operation==='servo')} onClick={()=>invoke('舵机已停止。','disableServos')}>停止舵机</button><button className="button secondary compact" disabled={!(manual&&ready&&servoOn)} onClick={()=>{setServoX(180);setServoY(pitchCenterDeg);invoke(lx824?`已发送舵机回中指令（俯仰实体 ${LX824_CENTER_DEG}°）。`:'已发送舵机回中指令。','centerServo');}}>机械回中</button></div>
     <label>方位 {format(servoX,1)}°<input id="servo-x" type="range" min={azMin} max={azMax} step="0.1" value={servoX} disabled={!(manual&&ready&&servoOn)} onChange={e=>{setServoX(Number(e.target.value));engine.current?.queueServo();}}/></label>

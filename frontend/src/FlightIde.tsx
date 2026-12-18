@@ -484,9 +484,9 @@ export default function FlightIde(props:Props){
        {baseline&&<>
         <p>{baseline.summary.created_at} · {baseline.summary.controller.slice(0,8)}</p>
         <button onClick={()=>compareBuild(baseline.run.build.id)} disabled={!!busy}><Columns2 size={15}/>对比基准源码</button>
-        <dl>{[['倾角 RMS',baseline.summary.rms_tilt_deg,currentTest?.summary.rms_tilt_deg],
-         ['峰值倾角',baseline.summary.peak_tilt_deg,currentTest?.summary.peak_tilt_deg],
-         ['末态倾角',baseline.summary.final_tilt_deg,currentTest?.summary.final_tilt_deg]].map(([label,prev,now])=>
+        <dl>{[['误差 RMS',baseline.summary.rms_tilt_deg,currentTest?.summary.rms_tilt_deg],
+         ['峰值误差',baseline.summary.peak_tilt_deg,currentTest?.summary.peak_tilt_deg],
+         ['末态误差',baseline.summary.final_tilt_deg,currentTest?.summary.final_tilt_deg]].map(([label,prev,now])=>
           <div key={label}><dt>{label}</dt><dd>{number(prev as number)}° → {number(now as number)}°</dd></div>)}</dl>
         {currentTest&&<IdeCompare key={baseline.summary.id+testId} base={baseline} test={currentTest}/>}
        </>}
@@ -497,6 +497,7 @@ export default function FlightIde(props:Props){
       {frame?.summary&&!activeRun&&<button className="ide-result" title={frame.message} disabled={!!busy} onClick={()=>props.report(frame.summary!.id)}>
        {frame.status==='error'?'运行错误':frame.status==='stopped'?'已停止':frame.status==='failed'?'未稳定':frame.summary.settling_time_s===null?'未收敛':'已完成'} · RMS {number(frame.summary.rms_tilt_deg)}° <span>测试报告 ↗</span>
       </button>}
+      {!!(config.target_x_deg||config.target_y_deg)&&<p className="field-note">保持目标 X {config.target_x_deg??0}° / Y {config.target_y_deg??0}° · 在实验台修改</p>}
       <div className="ide-config">
        <select aria-label="测试方案" disabled={activeRun||!!busy} value={scenario} onChange={e=>setScenario(e.target.value)}>
         <option value="current">实验台配置</option><option value="zero">零位</option>

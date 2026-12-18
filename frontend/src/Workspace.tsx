@@ -162,11 +162,11 @@ export function HistoryTable({runs,filter,change,open,statusName,fmt}:HistoryPro
    <button className="button secondary" onClick={()=>change(initialFilter)}>重置</button>
   </div>
   {!visible.length ? <p className="no-results">没有符合条件的记录</p> : <div className="history-scroll">
-   <table><thead><tr><th>运行时间 / ID</th><th>结果</th><th>时长</th><th>倾角 RMS</th><th>末态倾角</th><th>控制器</th><th>导出</th><th/></tr></thead>
+   <table><thead><tr><th>运行时间 / ID</th><th>结果</th><th>时长</th><th>误差 RMS</th><th>末态误差</th><th>控制器</th><th>导出</th><th/></tr></thead>
     <tbody>{visible.map(run=>{
      const status = outcome(run);
      return <tr key={run.id} onClick={()=>open(run.id)}>
-      <td><button className="open-report" onClick={event=>{event.stopPropagation();open(run.id);}}>{run.created_at}</button><small>{run.id}</small></td>
+      <td><button className="open-report" onClick={event=>{event.stopPropagation();open(run.id);}}>{run.created_at}</button><small>{run.id}{run.target_active&&<> · 目标 {run.target_x_deg}° / {run.target_y_deg}°</>}</small></td>
       <td><span className={'state-pill '+status}><i/>{labels[status]||status}</span></td>
       <td>{fmt(run.duration_s)} s</td><td>{fmt(run.rms_tilt_deg)}°</td><td>{fmt(run.final_tilt_deg)}°</td>
       <td><code title={run.controller}>{run.controller.slice(0,8)}</code></td>

@@ -31,6 +31,43 @@ int main(){
   assert(near(std::hypot(e.estimate[0],e.estimate[1]),3,.01f));
   e.config.leakPerSecond=1;for(int i=0;i<10000;++i)assert(e.update(0,0,.01f,0,0,true,false));
   assert(near(std::hypot(e.estimate[0],e.estimate[1]),0,.001f));
+  // 目标过渡期间只允许原有泄漏，不能把跟随误差学成新的配平。
+  e.reset();e.config.leakPerSecond=0;
+  assert(e.update(2,0,.01f,0,0,true,false));
+  const float beforeHold=e.estimate[0];assert(beforeHold>0);
+  e.config.leakPerSecond=1;
+  for(int i=0;i<5;++i)assert(e.update(10,0,.01f,0,0,true,false,false));
+  assert(e.estimate[0]<beforeHold&&e.estimate[0]>0);
+  e.config.leakPerSecond=0;
+
+  // 角度 PID 目标从 0 跳到 10°：未接近目标并静止前不新增补偿；
+  // 达到新的静态工作点后，真实稳态误差仍能继续学习。
+  {
+    GimbalConfig g{{1,0,0},{1,0,0},15,3,.03f,180,1,1,10,50000};
+    g.compensation=c;g.compensation.gain=10;g.compensation.rateLimitDps=10;
+    g.compensation.limitDeg=3;g.compensation.deadbandDeg=.2f;g.compensation.leakPerSecond=0;
+    GimbalPid pid(g);
+    int actual[2]={1500,1500},goal[2]={1500,1500};
+    assert(pid.updateTargeted(1000000,0,0,0,0,actual,goal)==GimbalPid::WAITING);
+    assert(pid.updateTargeted(1010000,0,0,0,0,actual,goal)==GimbalPid::UPDATED);
+    actual[0]=goal[0];actual[1]=goal[1];
+    uint64_t t=1020000;
+    for(int i=0;i<50;++i){
+      assert(pid.updateTargeted(t,10,0,0,0,actual,goal)==GimbalPid::UPDATED);
+      actual[0]=goal[0];actual[1]=goal[1];t+=10000;
+    }
+    assert(near(pid.compensationEstimate(0),0)&&near(pid.compensationEstimate(1),0));
+    for(int i=0;i<20;++i){
+      assert(pid.updateTargeted(t,10,0,8,0,actual,goal)==GimbalPid::UPDATED);
+      actual[0]=goal[0];actual[1]=goal[1];t+=10000;
+    }
+    assert(near(pid.compensationEstimate(0),0));
+    for(int i=0;i<150;++i){
+      assert(pid.updateTargeted(t,10,0,8,0,actual,goal)==GimbalPid::UPDATED);
+      actual[0]=goal[0];actual[1]=goal[1];t+=10000;
+    }
+    assert(pid.compensationEstimate(0)>.3f&&pid.compensationEstimate(0)<=3.01f);
+  }
 
   // 真实 GimbalPid 路径：非默认估计参数生效，且 signX=±1 时输出方向翻转。
   for(float sign : {1.0f,-1.0f}){

@@ -1,6 +1,12 @@
 # TVC Studio 0.1.2 · 飞控仿真实验室
 
-**Windows x64 便携版** [下载完整运行包](https://github.com/frc6487-huangzeyuan/TVC-Studio/releases/latest/download/TVC-Studio-Windows-x64.zip)。完整解压至较短、可写的路径，关闭正在使用 18768 端口的其他 Studio 实例，双击 TVC Studio.exe。桌面窗口使用系统 WebView2，包内包含 Python、MuJoCo、MinGW、Arduino CLI、ESP32-S3 工具链和前端构建。
+**Windows x64 便携版** [下载完整运行包](https://github.com/frc6487-huangzeyuan/TVC-Studio/releases/latest/download/TVC-Studio-Windows-x64.zip)。完整解压至较短、可写的路径，关闭正在使用 18768 端口的其他 Studio 实例，双击 TVC Studio.exe。桌面窗口使用系统 WebView2，包内包含 Python、MuJoCo、MinGW、clangd、Arduino CLI、ESP32-S3 工具链和前端构建。
+
+**保持目标倾角**　在仿真实验台的「工况」分别设置 X/Y 目标角和初始角。完整固件 SIL 的角度 PID 支持每轴 ±10°，双轴归零恢复竖直回正。「保存设置」可独立保存，开始实验也会保存。实验中可施加扰动。图中显示实际姿态和目标线。非零目标记录的峰值、RMS、末态和稳定时间按相对目标的双轴误差计算，原始姿态保存在遥测和 `actual_*` 摘要字段中。旧记录按零目标读取。指定目标时请使用角度 PID，调参和网络策略需先归零。
+
+真实飞控页在姿态自动控制启动后可「应用目标」，按设备回读确认。该目标随停止或切换模式清零。仿真坐标通过当前安装映射转换到飞控坐标。
+
+**IDE 快速修复**　悬停查看符号和诊断。将光标移到红色波浪线处，按 Ctrl+. 打开 clangd 提供的当前文件修复，回车应用，Ctrl+Z 撤销，Ctrl+S 保存。
 
 **俯仰舵机** 为 [LX-824](firmware/TVC_Electronics/docs/lx824.md)。GPIO5 单线只发送，手动 0–240°、中位 120°，广播 ID 0xFE 仅适用于该总线上只有一只舵机。界面显示已发指令，实际位置需要单独测量。
 

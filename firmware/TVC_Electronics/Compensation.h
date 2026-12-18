@@ -33,7 +33,7 @@ class CompensationEstimator {
   // 仅有受限残差与估计同向时冻结增加，反方向回退始终允许；泄漏始终有效。
   bool update(float errorX,float errorY,float dt,
               float residualX,float residualY,
-              bool enabled,bool limited) {
+              bool enabled,bool limited,bool learn=true) {
     if(!config.valid() || !std::isfinite(errorX) || !std::isfinite(errorY) ||
        !std::isfinite(residualX) || !std::isfinite(residualY) ||
        !std::isfinite(dt) || dt<=0 || dt>.05f) return false;
@@ -46,7 +46,7 @@ class CompensationEstimator {
     const float deadband=config.deadbandDeg;
     const float magnitude=std::hypot(errorX,errorY);
     float demand[2]={0,0};
-    if(magnitude>deadband) {
+    if(learn && magnitude>deadband) {
       const float scale=(magnitude-deadband)/magnitude;
       demand[0]=config.gain*errorX*scale;
       demand[1]=config.gain*errorY*scale;

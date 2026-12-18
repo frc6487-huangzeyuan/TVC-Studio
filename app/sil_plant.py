@@ -180,6 +180,7 @@ class SILPlant:
         data.qpos[2]=trim;data.qpos[3]=0
         mujoco.mj_forward(model,data)
         wall=time.perf_counter();steps=0;phase='上电采样与校准';last_packet=0
+        target_command=None
         def step(held,vel=None):
             nonlocal steps,last_packet
             try:
@@ -199,6 +200,9 @@ class SILPlant:
                 last_packet=steps
                 outbox.put({'kind':'frame','status':'starting','run_id':run_id,'time':0,'pose':poses(model,data),
                             'x':0.,'y':0.,'est_x':self.latest['lean_deg'][0],'est_y':self.latest['lean_deg'][1],
+                            'target_x':cfg.target_x_deg,'target_y':cfg.target_y_deg,
+                            'target_error_x':-cfg.target_x_deg,'target_error_y':-cfg.target_y_deg,
+                            'target_error_tilt':math.hypot(cfg.target_x_deg,cfg.target_y_deg),
                             'pwm':pwm,'servo_deg':[math.degrees(data.qpos[2]-trim)+180,math.degrees(data.qpos[3])+135],
                             'elevation_bus':self.elevation_bus_state(),
                             'elevation_command_deg':self.elevation_bus_state()['angle_deg'] if self.elevation_bus_state()['enabled'] else None,
@@ -280,9 +284,19 @@ class SILPlant:
         if not board.state['esc_armed']:raise RuntimeError('仿真固件尚未完成电调解锁。')
         if cfg.throttle_mode=='tilt_rate':board.command('auto_enable',tilt_throttle=True)
         else:board.command('esc',us=round(1500+cfg.throttle_pct*5))
+        if cfg.target_active:
+            # 模型 X/Y 到固件 PID 坐标的映射由既有轴标定决定；当前 swapped 固件只翻转 Y。
+            firmware_y=cfg.target_y_deg*(-1 if self.axis_mapping[0][1]<-0.5 else 1)
+            try:
+                reply=board.command('attitude_target',x_deg=cfg.target_x_deg,y_deg=firmware_y)
+            except RuntimeError as exc:
+                raise RuntimeError('当前完整飞控快照拒绝指定目标倾角（attitude_target）；请确认固件为支持普通角度 PID 目标的完整快照，或将目标设为零。原错误：'+str(exc)) from exc
+            target_command={'model_target_deg':[cfg.target_x_deg,cfg.target_y_deg],
+                            'firmware_command':{'x_deg':cfg.target_x_deg,'y_deg':firmware_y},'reply':reply}
         data.time=0
         mujoco.mj_forward(model,data);self._advance()
         return {'status':'completed','duration_s':(board.now-start)/1e6,'source':'firmware calibration and ESC arming',
                 'virtual_nvs':board.nvs(),'firmware_config':board.state.get('firmware_config',{}),
+                'target_command':target_command,
                 'sensor_to_body':[m.tolist() for m in MOUNTS],
                 'release_servo_deg':[math.degrees(data.qpos[2]-trim)+180,math.degrees(data.qpos[3])+135]}

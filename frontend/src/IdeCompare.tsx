@@ -11,7 +11,7 @@ function readable(value:unknown){
  return typeof value==='object'?JSON.stringify(value):String(value);
 }
 
-export default function IdeCompare({base,test}:{base:IdeRun;test:IdeRun}){
+export default function IdeCompare({base,test,baseLabel='基准',testLabel='本次'}:{base:IdeRun;test:IdeRun;baseLabel?:string;testLabel?:string}){
  const [index,setIndex]=useState(0),[playing,setPlaying]=useState(false);
  const data=useMemo(()=>{
   const rows=new Map<number,{time:number;base?:number;test?:number}>();
@@ -36,16 +36,16 @@ export default function IdeCompare({base,test}:{base:IdeRun;test:IdeRun}){
  const at=(run:IdeRun)=>run.telemetry[Math.min(index,run.telemetry.length-1)];
  const replay=at(base)?.pose&&at(test)?.pose;
  return <>
-  <div className="ide-section"><span style={{color:'var(--accent)'}}>基准倾角</span>
-   <span style={{color:'var(--teal)'}}>本次倾角</span><small>°</small>
+  <div className="ide-section"><span style={{color:'var(--accent)'}}>{baseLabel}倾角</span>
+   <span style={{color:'var(--teal)'}}>{testLabel}倾角</span><small>°</small>
   </div>
   <ResponsiveContainer width="100%" height={180}>
    <LineChart data={data} margin={{top:10,right:12,bottom:0,left:-24}}>
     <CartesianGrid stroke="var(--line)" vertical={false}/>
     <XAxis type="number" domain={['dataMin','dataMax']} dataKey="time" tickFormatter={v=>v+'s'} fontSize={10}/>
     <YAxis fontSize={10}/><Tooltip/>
-    <Line name="基准" dataKey="base" stroke="var(--accent)" dot={false} isAnimationActive={false}/>
-    <Line name="本次" dataKey="test" stroke="var(--teal)" dot={false} isAnimationActive={false}/>
+    <Line name={baseLabel} dataKey="base" stroke="var(--accent)" dot={false} isAnimationActive={false}/>
+    <Line name={testLabel} dataKey="test" stroke="var(--teal)" dot={false} isAnimationActive={false}/>
     {replay&&<ReferenceLine x={time} stroke="var(--muted)"/>}
    </LineChart>
   </ResponsiveContainer>
@@ -56,8 +56,8 @@ export default function IdeCompare({base,test}:{base:IdeRun;test:IdeRun}){
     <small>{time.toFixed(2)} s</small>
    </div>
    <div className="ide-replay">
-    <div><p>基准</p><Scene frame={at(base)}/></div>
-    <div><p>本次</p><Scene frame={at(test)}/></div>
+    <div><p>{baseLabel}</p><Scene frame={at(base)}/></div>
+    <div><p>{testLabel}</p><Scene frame={at(test)}/></div>
    </div>
   </>}
   <details><summary>配置差异 · {changed.length}</summary>

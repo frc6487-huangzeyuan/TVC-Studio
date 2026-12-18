@@ -1115,17 +1115,18 @@ void handleFrame(char *line, int source) {
       if(operatingMode!=MODE_ATTITUDE)reason="MODE_LOCKED";
       else if(!ready || !worldReady || !gimbalTiltValid)reason="NOT_READY";
       else if(torquePrepared&&!torqueActive)reason="TORQUE_NOT_ACTIVE";
-      else if(!isfinite(targetX)||!isfinite(targetY)||
-              fabsf(targetX)>ThrustTorqueControl::TARGET_LIMIT_DEG||
-              fabsf(targetY)>ThrustTorqueControl::TARGET_LIMIT_DEG)reason="TARGET_RANGE";
+      else if(!isfinite(targetX)||!isfinite(targetY))reason="TARGET_RANGE";
       else if(torqueActive) {
         if(!thrustTorque.setTarget(targetX,targetY))reason="TARGET_RANGE";
         else{++epoch;ok=true;reason="TARGET_ACCEPTED";}
-      } else if(!autoEnabled||!servoEnabled)reason="TARGET_NOT_READY";
+      } else if(fabsf(targetX)>GimbalPid::TARGET_LIMIT_DEG||
+                fabsf(targetY)>GimbalPid::TARGET_LIMIT_DEG)reason="TARGET_RANGE";
+      else if(!autoEnabled||!servoEnabled)reason="TARGET_NOT_READY";
       else {
         autoTargetX=targetX;autoTargetY=targetY;
-        // 双环目标跳变只改变外环参考，不丢弃内环陀螺滤波与制动状态。
-        if(!automaticPid.config().cascade.enabled)automaticPid.reset();
+        // 目标跳变只改变参考：D 项对测量值求导，不会产生微分冲击；
+        // 保留积分、陀螺滤波和已学习的配平，补偿学习由 GimbalPid 在目标
+        // 过渡期间自行门控，避免把跟随误差误学成重心偏置。
         ok=true;reason="TARGET_ACCEPTED";
       }
     } else if(!strcmp(command,"servo_enable")) {

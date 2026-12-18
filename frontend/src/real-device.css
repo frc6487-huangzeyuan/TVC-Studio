@@ -34,6 +34,7 @@
 .target-tilt-control h4{font-size:12px;color:#c8d8df;margin-bottom:8px}
 .target-tilt-control .real-input-grid{grid-template-columns:repeat(2,minmax(0,1fr));max-width:420px}
 .target-tilt-control .real-actions{margin-top:8px}
+.target-tilt-control .target-input-error{color:#f2a48c;margin:2px 0 6px}
 .phase-lead-controls{padding:20px}
 .phase-lead-controls h2{font-size:17px;margin-bottom:12px}
 .phase-lead-controls label{display:block;margin:10px 0;color:#9fb1bc;font-size:11px}

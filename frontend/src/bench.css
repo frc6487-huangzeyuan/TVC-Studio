@@ -1,0 +1,27 @@
+
+.workbench-grid .controller-card {padding:12px 16px}
+.workbench-grid .controller-card h3 {margin:6px 0}
+.workbench-grid .cg-live-panel {padding:12px 16px}
+.workbench-grid .bench-settings {padding:14px 16px}
+.bench-settings .card-label {margin-bottom:8px}
+.save-row,.preset-row,.setting-nav {display:flex;align-items:center;gap:8px;margin-bottom:12px}
+.save-row span {margin-right:auto;font-size:12px}
+.save-row .draft {color:var(--accent);font-weight:600}
+.save-row .button {height:29px;font-size:12px;padding:0 10px}
+.bench-settings button:disabled {opacity:.5;cursor:default}
+.setting-nav {padding:3px;background:var(--accent-soft,var(--bg));border-radius:8px}
+.setting-nav button {flex:1;padding:7px 0;border-radius:6px;font-size:12px;color:inherit}
+.setting-nav button[aria-pressed=true] {background:var(--accent-action,#225bda);color:white;font-weight:600}
+.bench-settings fieldset>div[hidden] {display:none}
+.preset-row {justify-content:space-between;flex-wrap:wrap}
+.preset-row button:disabled:first-child {color:inherit;opacity:1}
+.bench-settings .compensation-editor {margin:10px 0}
+.bench-settings details summary {font-size:12px}
+@media(max-width:850px){
+ .bench-heading,.bench-heading .heading-actions {flex-wrap:wrap}
+}
+
+.target-heading,.tracking-line {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;font-size:12px;margin-bottom:10px}
+.target-setting {border-bottom:1px solid var(--border);padding-bottom:10px;margin-bottom:14px}
+.tracking-line {background:var(--surface);border:1px solid var(--border);border-radius:9px;padding:9px 14px}
+.tracking-line strong {color:var(--teal)}

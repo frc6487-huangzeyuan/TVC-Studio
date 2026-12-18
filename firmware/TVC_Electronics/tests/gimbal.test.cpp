@@ -107,6 +107,28 @@ int main(){
            "reaching the requested X/Y tilt produces zero correction");
     expect(targeted.updateTargeted(2020000,NAN,0,0,0,at,goal)==GimbalPid::INVALID,
            "nonfinite target tilt is rejected");
+    expect(targeted.updateTargeted(2020000,10.01f,0,0,0,at,goal)==GimbalPid::INVALID&&
+           targeted.updateTargeted(2020000,0,-10.01f,0,0,at,goal)==GimbalPid::INVALID,
+           "angle PID target tilt is limited to +/-10 degrees on each axis");
+    targeted.reset();
+    expect(targeted.updateTargeted(3000000,10,-10,0,0,at,goal)==GimbalPid::WAITING&&
+           targeted.updateTargeted(3010000,10,-10,0,0,at,goal)==GimbalPid::UPDATED,
+           "target tilt boundaries at +/-10 degrees remain accepted");
+    GimbalPid jump(config());int ja[2]={1500,1500},jg[2]={1500,1500};
+    expect(jump.updateTargeted(1000000,0,0,0,0,ja,jg)==GimbalPid::WAITING,
+           "target jump setup primes at zero");
+    for(int i=1;i<=5;++i){
+      expect(jump.updateTargeted(1000000+i*10000,0,0,0,0,ja,jg)==GimbalPid::UPDATED,
+             "zero target hold updates");
+      ja[0]=jg[0];ja[1]=jg[1];
+    }
+    const float integralBefore=jump.x().terms().i;
+    expect(jump.updateTargeted(1060000,8,-6,0,0,ja,jg)==GimbalPid::UPDATED,
+           "changing target without reset updates the existing PID state");
+    expect(near(jump.x().terms().error,8)&&near(jump.y().terms().error,-6)&&
+           near(jump.x().terms().d,0)&&near(jump.y().terms().d,0)&&
+           near(jump.x().terms().i,integralBefore),
+           "target step changes error without a derivative kick or integral reset");
   }
   auto c=config();c.x.ki=.5f;GimbalPid integral(c);actual[0]=actual[1]=1500;
   for(int i=0;i<1000;++i){integral.update(1000000+10000*i,50,50,actual,target);for(int k=0;k<2;++k)actual[k]=target[k];}

@@ -3,6 +3,7 @@ import {ChevronRight,FileCode2,Folder,Search,X,Replace,Braces} from 'lucide-reac
 import {languageSession,monaco} from './ideLanguage';
 import {editorOptions,palette,type Preferences} from './appearance';
 import type {Issue} from './ideLanguage';
+import './ideHover.css';
 
 export type Source={version:string;content:string;eol:string;text:string;conflict?:boolean};
 export type Files=Record<string,Source>;
@@ -32,6 +33,8 @@ function outline(text:string){
  }).filter(item=>item!==null);
 }
 
+const hoverOptions={enabled:true,delay:180,sticky:true,hidingDelay:200,above:false};
+
 export default function IdeEditor(props:Props){
  const {files,root,active,tabs,host,sidebar,compare,dark,busy}=props;
  const container=useRef<HTMLDivElement>(null),diffContainer=useRef<HTMLDivElement>(null);
@@ -55,7 +58,7 @@ export default function IdeEditor(props:Props){
    lineNumbersMinChars:3,padding:{top:9},glyphMargin:true,folding:true,occurrencesHighlight:'off',
    bracketPairColorization:{enabled:true},smoothScrolling:true,stickyScroll:{enabled:false},
    unicodeHighlight:{ambiguousCharacters:false,nonBasicASCII:false},
-   fixedOverflowWidgets:true,readOnly:latest.current.busy,
+   fixedOverflowWidgets:true,hover:hoverOptions,readOnly:latest.current.busy,
   });
   editor.current=instance;
   const states=new Map<string,monaco.editor.ICodeEditorViewState>();
@@ -166,14 +169,26 @@ export default function IdeEditor(props:Props){
    monaco.editor.setTheme(base);
    return;
   }
-  const [bg,surface,text,accent]=palette(props.prefs.scheme,dark);
+  const [bg,surface,text,accent,secondary]=palette(props.prefs.scheme,dark);
   monaco.editor.defineTheme('studio-palette',{
    base,inherit:true,
-   rules:[{token:'comment',foreground:dark?'95C89A':'23652B'}],
+   rules:[
+    {token:'comment',foreground:dark?'95C89A':'23652B'},
+    {token:'type',foreground:secondary.slice(1)},
+    {token:'type.identifier',foreground:secondary.slice(1)},
+    {token:'namespace',foreground:secondary.slice(1)},
+    {token:'class',foreground:secondary.slice(1)}
+   ],
    colors:{
     'editor.background':surface,'editor.foreground':text,'editorGutter.background':surface,
     'editor.lineHighlightBackground':bg,'editorLineNumber.foreground':accent,
-    'editor.selectionBackground':accent+'40','editorCursor.foreground':accent
+    'editor.selectionBackground':accent+'40','editorCursor.foreground':accent,
+    'editorHoverWidget.background':surface,'editorHoverWidget.foreground':text,
+    'editorHoverWidget.border':accent+'66','editorHoverWidget.statusBarBackground':bg,
+    'editor.hoverHighlightBackground':accent+'33',
+    'textCodeBlock.background':bg,'textLink.foreground':accent,'textLink.activeForeground':accent,
+    'editorWidget.background':surface,'editorWidget.foreground':text,'editorWidget.border':accent+'55',
+    'focusBorder':accent+'88'
    }
   });
   monaco.editor.setTheme('studio-palette');
@@ -184,7 +199,8 @@ export default function IdeEditor(props:Props){
   if(!model)return;
   const second=monaco.editor.create(splitHost.current,{
    model,automaticLayout:true,readOnly:latest.current.busy,...editorOptions(latest.current.prefs),
-   lineNumbersMinChars:3,scrollBeyondLastLine:false,occurrencesHighlight:'off'
+   lineNumbersMinChars:3,scrollBeyondLastLine:false,occurrencesHighlight:'off',
+   fixedOverflowWidgets:true,hover:hoverOptions
   });
   splitEditor.current=second;
   return ()=>{second.dispose();splitEditor.current=null;};
@@ -200,7 +216,8 @@ export default function IdeEditor(props:Props){
  useEffect(()=>{
   if(compare===undefined)return;
   const diff=monaco.editor.createDiffEditor(diffContainer.current!,{
-   automaticLayout:true,readOnly:true,...editorOptions(latest.current.prefs),renderSideBySide:false,scrollBeyondLastLine:false
+   automaticLayout:true,readOnly:true,...editorOptions(latest.current.prefs),renderSideBySide:false,scrollBeyondLastLine:false,
+   fixedOverflowWidgets:true,hover:hoverOptions
   });
   const original=monaco.editor.createModel(compare,'cpp');
   diff.setModel({original,modified:models.current.get(active)!});
@@ -251,6 +268,11 @@ export default function IdeEditor(props:Props){
   </>;
  }
  const filtered=names.filter(file=>file.toLowerCase().includes(body));
+ const [hoverBg,hoverSurface,hoverText,hoverAccent,hoverTeal]=palette(props.prefs.scheme,dark);
+ const editorStyle={
+  '--ide-bg':hoverBg,'--ide-surface':hoverSurface,'--ide-text':hoverText,
+  '--ide-accent':hoverAccent,'--ide-teal':hoverTeal
+ } as React.CSSProperties;
  return <>
   {sidebar&&<div className="ide-explorer">
    <div className="ide-section"><strong>{all?'全局搜索':'工程文件'}</strong>
@@ -278,7 +300,7 @@ export default function IdeEditor(props:Props){
      <Braces size={13}/><span>{symbol.name}</span><small>{symbol.line}</small>
     </button>)}</div>}
   </div>}
-  <div className="ide-code">
+  <div className="ide-code" data-editor-theme={dark?'dark':'light'} style={editorStyle}>
    <div className="ide-tabs">{tabs.map(file=><div key={file} className={active===file?'selected':''}>
     <button title={file} onClick={()=>host.current?.jump({file})}>{files[file].text!==files[file].content&&<i/>}{file.split('/').pop()}</button>
     <button title={'关闭 '+file} onClick={()=>props.close(file)} disabled={busy}><X size={13}/></button>

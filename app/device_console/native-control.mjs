@@ -25,7 +25,7 @@ const mountErrors={
   MOUNT_DIRECTIONS_INCONSISTENT:'四个倾斜方向不一致，请按台架俯视图重新采集',
   MOUNT_RETURN_UPRIGHT:'请让箭体回到竖直并保持静止，再保存',
 };
-function describeReason(reason){if(reason==='FAULT_REQUIRES_RESTART')return `重新校准被当前故障拒绝；原始 fault：${S.tele?.fault||'未知，请查看原始故障码区域'}`;return ({CASCADE_CONFIG:'双环 PID 参数无效，原配置保持不变',COMPENSATION_CONFIG:'补偿回正参数无效，原配置保持不变',CASCADE_TORQUE_CONFLICT:'请先关闭双环 PID，再启用推力力矩模式',CASCADE_IMU_STALE:'双环 IMU 超过 50 ms 无新数据，输出已停止',THRUST_DIRECTION:'推力方向必须为喷气或吸气',TARGET_RANGE:'目标倾角必须在 X/Y 各 -20°～+20°',TARGET_NOT_READY:'请先启动姿态自动控制再设置目标倾角',TORQUE_NOT_ACTIVE:'推力力矩目标尚未就绪',AZIMUTH_LIMIT:'方位指令超出设备有效行程，目标区间为手动刻度 180°～360°',ELEVATION_CENTER_AT_LIMIT:'俯仰中位必须留出双向行程，请远离端点或重新记录三点',ELEVATION_LIMIT:'俯仰指令超出设备报告的有效行程',THROTTLE_NOT_READY:'自动油门尚未就绪',AUTO_THROTTLE_ACTIVE:'自动油门正在接管电机',THROTTLE_CONFIG:'自动油门参数无效',IMU_NOT_FOUND:'目标 IMU 未检测到，已保留原数据源',INVALID_IMU_SOURCE:'IMU 数据源编号无效',CONTROLLER_BUSY:'已有另一个控制页面连接，请先断开它',AUTH_REQUIRED:'无线认证失败',SESSION_MISMATCH:'连接会话已失效',STALE_COMMAND:'设备数据过期，请重新连接',MODE_LOCKED:'当前不在对应控制模式',NOT_READY:'设备尚未准备好',STOP_OUTPUTS_FIRST:'请先停止全部输出',WORLD_NOT_READY:'世界坐标系尚未建立',CONFIG_MISMATCH:'电调配置已变化，请重试',OLD_EPOCH:'控制状态已变化，请重试'})[reason]||reason;}
+function describeReason(reason){if(reason==='FAULT_REQUIRES_RESTART')return `重新校准被当前故障拒绝；原始 fault：${S.tele?.fault||'未知，请查看原始故障码区域'}`;return ({CASCADE_CONFIG:'双环 PID 参数无效，原配置保持不变',COMPENSATION_CONFIG:'补偿回正参数无效，原配置保持不变',CASCADE_TORQUE_CONFLICT:'请先关闭双环 PID，再启用推力力矩模式',CASCADE_IMU_STALE:'双环 IMU 超过 50 ms 无新数据，输出已停止',THRUST_DIRECTION:'推力方向必须为喷气或吸气',TARGET_RANGE:'目标倾角超出当前控制律的允许范围',TARGET_NOT_READY:'请先启动姿态自动控制再设置目标倾角',TORQUE_NOT_ACTIVE:'推力力矩目标尚未就绪',AZIMUTH_LIMIT:'方位指令超出设备有效行程，目标区间为手动刻度 180°～360°',ELEVATION_CENTER_AT_LIMIT:'俯仰中位必须留出双向行程，请远离端点或重新记录三点',ELEVATION_LIMIT:'俯仰指令超出设备报告的有效行程',THROTTLE_NOT_READY:'自动油门尚未就绪',AUTO_THROTTLE_ACTIVE:'自动油门正在接管电机',THROTTLE_CONFIG:'自动油门参数无效',IMU_NOT_FOUND:'目标 IMU 未检测到，已保留原数据源',INVALID_IMU_SOURCE:'IMU 数据源编号无效',CONTROLLER_BUSY:'已有另一个控制页面连接，请先断开它',AUTH_REQUIRED:'无线认证失败',SESSION_MISMATCH:'连接会话已失效',STALE_COMMAND:'设备数据过期，请重新连接',MODE_LOCKED:'当前不在对应控制模式',NOT_READY:'设备尚未准备好',STOP_OUTPUTS_FIRST:'请先停止全部输出',WORLD_NOT_READY:'世界坐标系尚未建立',CONFIG_MISMATCH:'电调配置已变化，请重试',OLD_EPOCH:'控制状态已变化，请重试'})[reason]||reason;}
 
 function acceptPacket(p){
   if(!p||p.v!==VERSION||p.session!==S.session)return;
@@ -324,8 +324,9 @@ async function startAutomatic(){return operation('auto',async t=>{
 });}
 export async function setAttitudeTarget(xDeg,yDeg){
   const x=Number(xDeg),y=Number(yDeg);
-  if(!Number.isFinite(x)||!Number.isFinite(y)||Math.abs(x)>20||Math.abs(y)>20)
-    throw new Error('目标倾角必须在 X/Y 各 -20°～+20°');
+  const targetLimit=S.tele?.control?.tilt_target_mode==='THRUST_TORQUE'?20:10;
+  if(!Number.isFinite(x)||!Number.isFinite(y)||Math.abs(x)>targetLimit||Math.abs(y)>targetLimit)
+    throw new Error('目标倾角必须在 X/Y 各 ±'+targetLimit+'° 内');
   if(!ready()||S.tele?.operating_mode!=='ATTITUDE'||!S.tele?.control?.tilt_target_active)
     throw new Error('请先启动姿态自动控制并等待设备就绪');
   return operation('target',async t=>{
